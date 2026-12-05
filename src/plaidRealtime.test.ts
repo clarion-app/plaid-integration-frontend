@@ -150,4 +150,19 @@ describe('plaidRealtime', () => {
     expect(cached.accounts, 'the accounts the payload does not carry are kept').toHaveLength(1);
     expect(fakeBackend.calls('GET', '/items'), 'no refetch for a logo').toHaveLength(1);
   });
+
+  it('merges bank_fetch from a PlaidItemStatusChanged payload into the cached item (spec 142)', async () => {
+    const handler = handlerFor(EVENT);
+    const store = await storeWithCachedItems([fixtures.item()]);
+    expect(cachedItems(store)[0].bank_fetch.state).toBe('idle');
+
+    const inProgress = fixtures.bankFetch({ offered: false, reason: 'in_progress', state: 'in_progress', requested_at: '2026-12-05T10:00:00Z', in_progress_until: '2026-12-05T10:20:00Z' });
+    const { accounts: _omitted, ...payload } = fixtures.item({ bank_fetch: inProgress });
+    handler!.handler(payload, store.dispatch);
+
+    const [cached] = cachedItems(store);
+    expect(cached.bank_fetch).toEqual(inProgress);
+    expect(cached.accounts, 'the accounts the payload does not carry are kept').toHaveLength(1);
+    expect(fakeBackend.calls('GET', '/items'), 'no refetch for a fetch state change').toHaveLength(1);
+  });
 });

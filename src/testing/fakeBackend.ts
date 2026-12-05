@@ -50,6 +50,14 @@ class FakeBackend {
     return this;
   }
 
+  /**
+   * Script POST /items/{id}/bank-fetch: a 202 with the Item, or the 409 body
+   * the test chooses (spec 142 FC §API slice).
+   */
+  onBankFetch(itemId: string, reply: FakeReply | ((request: FakeRequest) => FakeReply)): this {
+    return this.on('POST', `/items/${itemId}/bank-fetch`, reply);
+  }
+
   calls(method: string, path: string): FakeRequest[] {
     return this.requests.filter((r) => r.method === method.toUpperCase() && r.path === path);
   }
@@ -151,6 +159,19 @@ export const fixtures = {
     disconnected: false,
     ...overrides,
   }),
+  /** The Item's bank_fetch object (contracts/api.md §Resource additions): idle and offered unless overridden. */
+  bankFetch: (overrides: Record<string, unknown> = {}) => ({
+    offered: true,
+    reason: null,
+    state: 'idle',
+    requested_at: null,
+    in_progress_until: null,
+    ended_at: null,
+    outcome: null,
+    message: null,
+    retry_at: null,
+    ...overrides,
+  }),
   item: (overrides: Record<string, unknown> = {}) => ({
     id: 'item-uuid-1',
     institution_name: 'First Platypus Bank',
@@ -174,6 +195,7 @@ export const fixtures = {
       problem: null,
     },
     institution: null,
+    bank_fetch: fixtures.bankFetch(),
     accounts: [fixtures.account()],
     ...overrides,
   }),

@@ -202,4 +202,29 @@ describe('Links logos through the manifest route (spec 141)', () => {
     expect(document.querySelectorAll('svg[data-testid="plaid-logo-placeholder"]')).toHaveLength(1);
     expect(fakeBackend.requests.every((r) => !r.path.includes('logos')), 'the slice never requests a logo').toBe(true);
   });
+
+  it('clicking "Fetch from bank" posts to the bank-fetch route and the returned in-progress Item shows without a reload', async () => {
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: [fixtures.item({ institution_name: 'Routed Platypus Bank' })] } });
+    fakeBackend.onBankFetch('item-uuid-1', {
+      status: 202,
+      data: {
+        data: fixtures.item({
+          institution_name: 'Routed Platypus Bank',
+          bank_fetch: fixtures.bankFetch({
+            offered: false, reason: 'in_progress', state: 'in_progress',
+            requested_at: '2026-12-05T10:00:00Z', in_progress_until: '2099-01-01T00:00:00Z',
+          }),
+        }),
+      },
+    });
+
+    renderAtRoute(<Links />, PATH);
+    const user = (await import('@testing-library/user-event')).default.setup();
+    await user.click(await screen.findByRole('button', { name: /fetch from bank/i }));
+
+    await waitFor(() => expect(fakeBackend.calls('POST', '/items/item-uuid-1/bank-fetch')).toHaveLength(1));
+    expect(await screen.findByText('Fetching from the bank…')).toBeInTheDocument();
+    expect(fakeBackend.calls('GET', '/items'), 'the mutation wrote the Item into the cache, no refetch').toHaveLength(1);
+  });
 });

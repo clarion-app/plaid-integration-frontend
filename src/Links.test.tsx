@@ -1221,3 +1221,171 @@ describe('Links institution logo (spec 141, FC §Placement)', () => {
     expect(within(card()).getByRole('button', { name: /^repair$/i })).toBeInTheDocument();
   });
 });
+
+describe('Links fetch from the bank (spec 142, FC §Links, FR-005, FR-006)', () => {
+  const ITEM = 'item-uuid-1';
+  const FETCH = `/items/${ITEM}/bank-fetch`;
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    vi.useRealTimers();
+    sessionStorage.clear();
+  });
+
+  function listWith(bankFetch: Record<string, unknown>, itemOverrides: Record<string, unknown> = {}) {
+    withKeys([fixtures.item({ bank_fetch: fixtures.bankFetch(bankFetch), ...itemOverrides })]);
+  }
+
+  it('offers "Fetch from bank" with the billing title, after Refresh now', async () => {
+    listWith({});
+
+    renderAtRoute(<Links />, PATH);
+
+    const button = await screen.findByRole('button', { name: /fetch from bank/i });
+    expect(button).toHaveAttribute('title', 'Plaid bills this per request');
+    const refresh = screen.getByRole('button', { name: /refresh now/i });
+    expect(refresh.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING, 'after RefreshControl').toBeTruthy();
+  });
+
+  it.each(['removing', 'disconnected'])('is hidden for a %s link', async (status) => {
+    listWith({ offered: false, reason: 'not_syncable' }, { status });
+
+    renderAtRoute(<Links />, PATH);
+    await screen.findByText('First Platypus Bank');
+
+    expect(screen.queryByRole('button', { name: /fetch from bank/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/fetching from the bank/i)).not.toBeInTheDocument();
+  });
+
+  it('shows "Fetching from the bank…" for an in-progress fetch and never "Downloading…"', async () => {
+    listWith({ offered: false, reason: 'in_progress', state: 'in_progress', requested_at: '2026-12-05T10:00:00Z', in_progress_until: '2099-01-01T00:00:00Z' });
+
+    renderAtRoute(<Links />, PATH);
+
+    expect(await screen.findByText('Fetching from the bank…')).toBeInTheDocument();
+    expect(screen.queryByText(/Downloading…/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /fetch from bank/i })).not.toBeInTheDocument();
+  });
+
+  it('a syncing link with an idle fetch still shows "Downloading…" and no fetch tag', async () => {
+    listWith({}, { syncing: true });
+
+    renderAtRoute(<Links />, PATH);
+
+    expect(await screen.findByText(/Downloading…/)).toBeInTheDocument();
+    expect(screen.queryByText('Fetching from the bank…')).not.toBeInTheDocument();
+  });
+
+  it.each(['other_node', 'history_downloading', 'too_soon'])('a refusal of kind %s shows its message and when to ask again', async (reason) => {
+    listWith({ offered: false, reason, message: `Sentence for ${reason}.`, retry_at: reason === 'too_soon' ? '2026-12-05T10:30:00Z' : null });
+
+    renderAtRoute(<Links />, PATH);
+
+    expect(await screen.findByText(new RegExp(`Sentence for ${reason}\\.`))).toBeInTheDocument();
+    if (reason === 'too_soon') {
+      expect(screen.getByText(/You can ask again at/)).toBeInTheDocument();
+    } else {
+      expect(screen.queryByText(/You can ask again at/)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole('button', { name: /fetch from bank/i })).not.toBeInTheDocument();
+  });
+
+  it('not_syncable shows nothing extra', async () => {
+    listWith({ offered: false, reason: 'not_syncable', message: 'The link own status sentence.' }, { status: 'needs_attention', attention_reason: 'ITEM_LOGIN_REQUIRED' });
+
+    renderAtRoute(<Links />, PATH);
+    await screen.findByText('First Platypus Bank');
+
+    expect(screen.queryByText('The link own status sentence.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /fetch from bank/i })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['found', null, 'new transactions found'],
+    ['nothing_new', null, 'the bank had nothing new'],
+    ['no_result', null, 'no confirmed result'],
+    ['failed', 'The fetch from the bank did not complete. You can try again later.', 'The fetch from the bank did not complete. You can try again later.'],
+  ])('an ended fetch (%s) reads "Fetch from the bank ended …:" then its outcome', async (outcome, message, expected) => {
+    listWith({ offered: true, state: 'ended', ended_at: '2026-12-05T10:16:00Z', outcome, message });
+
+    renderAtRoute(<Links />, PATH);
+
+    const line = await screen.findByText(/Fetch from the bank ended/);
+    expect(line.parentElement?.textContent ?? line.textContent).toContain(expected);
+    expect(line.textContent).toMatch(/Fetch from the bank ended .+:/);
+  });
+
+  it('posts the fetch, writes the returned Item into the list and shows only the 409 message and time on a refusal', async () => {
+    listWith({});
+    fakeBackend.onBankFetch(ITEM, {
+      status: 409,
+      data: { error: 'too_soon', message: 'A fetch from the bank was made recently.', retry_at: '2026-12-05T10:30:00Z' },
+    });
+
+    renderAtRoute(<Links />, PATH);
+    await userEvent.setup().click(await screen.findByRole('button', { name: /fetch from bank/i }));
+
+    await waitFor(() => expect(fakeBackend.calls('POST', FETCH)).toHaveLength(1));
+    expect(await screen.findByText(/A fetch from the bank was made recently\./)).toBeInTheDocument();
+    expect(screen.getByText(/You can ask again at/)).toBeInTheDocument();
+    expect(screen.queryByText(/did not complete|Plaid did not accept/)).not.toBeInTheDocument();
+  });
+
+  describe('the in-progress timer', () => {
+    const SOON = '2026-12-05T10:01:00Z';
+
+    function inProgress(until = SOON) {
+      listWith({ offered: false, reason: 'in_progress', state: 'in_progress', requested_at: '2026-12-05T10:00:00Z', in_progress_until: until });
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+    });
+
+    it('refetches Items once, one second after in_progress_until', async () => {
+      inProgress();
+      renderAtRoute(<Links />, PATH);
+      await screen.findByText('Fetching from the bank…');
+      expect(fakeBackend.calls('GET', '/items')).toHaveLength(1);
+
+      await act(async () => { vi.advanceTimersByTime(60_900); });
+      expect(fakeBackend.calls('GET', '/items'), 'not before the instant plus one second').toHaveLength(1);
+
+      await act(async () => { vi.advanceTimersByTime(200); });
+      await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+
+      await act(async () => { vi.advanceTimersByTime(120_000); });
+      expect(fakeBackend.calls('GET', '/items'), 'one refetch, not a loop').toHaveLength(2);
+    });
+
+    it('clears the timer on unmount', async () => {
+      inProgress();
+      const { unmount } = renderAtRoute(<Links />, PATH);
+      await screen.findByText('Fetching from the bank…');
+
+      unmount();
+      await act(async () => { vi.advanceTimersByTime(120_000); });
+
+      expect(fakeBackend.calls('GET', '/items')).toHaveLength(1);
+    });
+
+    it('clears the timer when the state changes', async () => {
+      inProgress();
+      const { store } = renderAtRoute(<Links />, PATH);
+      await screen.findByText('Fetching from the bank…');
+
+      // The live update says the fetch ended before the bound passed.
+      fakeBackend.on('GET', '/items', { status: 200, data: { data: [fixtures.item({ bank_fetch: fixtures.bankFetch({ state: 'ended', ended_at: '2026-12-05T10:00:30Z', outcome: 'found' }) })] } });
+      await act(async () => {
+        store.dispatch((await import('./plaidIntegrationApi')).plaidIntegrationApi.util.invalidateTags(['Items']));
+      });
+      await screen.findByText(/Fetch from the bank ended/);
+      const before = fakeBackend.calls('GET', '/items').length;
+
+      await act(async () => { vi.advanceTimersByTime(120_000); });
+
+      expect(fakeBackend.calls('GET', '/items'), 'the old timer no longer fires').toHaveLength(before);
+    });
+  });
+});
