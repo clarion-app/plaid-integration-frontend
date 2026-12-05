@@ -51,19 +51,60 @@ describe('plaidRealtime', () => {
   it('updates the cached item by id and keeps its accounts', async () => {
     const handler = handlerFor(EVENT);
     expect(handler, 'a handler is registered').toBeDefined();
-    const item = fixtures.item({ status: 'syncing_history', syncing: true });
+    const item = fixtures.item({ status: 'active', syncing: false });
     const store = await storeWithCachedItems([item]);
     expect(cachedItems(store)).toHaveLength(1);
+
+    // A download starting: the status fields change in place, nothing else
+    // is stale yet.
+    const { accounts: _omitted, ...payload } = fixtures.item({ status: 'active', syncing: true, last_attempt_at: '2026-12-04T11:00:00Z' });
+    handler!.handler(payload, store.dispatch);
+
+    const [cached] = cachedItems(store);
+    expect(cached.syncing).toBe(true);
+    expect(cached.last_attempt_at).toBe('2026-12-04T11:00:00Z');
+    expect(cached.accounts, 'the accounts the payload does not carry are kept').toHaveLength(1);
+    expect(fakeBackend.calls('GET', '/items'), 'no refetch when a download starts').toHaveLength(1);
+  });
+
+  /**
+   * T081 regression (reconciliation defect D2). The payload carries no
+   * accounts, so merging it alone left an open Links screen without the
+   * accounts and balances a finished download wrote (the first download
+   * creates them: US1 AS2, FR-013, SC-001), and an open Transactions screen
+   * without its new rows.
+   */
+  it('refetches the links and the transactions when a download ends', async () => {
+    const handler = handlerFor(EVENT);
+    const store = await storeWithCachedItems([fixtures.item({ status: 'syncing_history', syncing: true, accounts: [] })]);
+    fakeBackend.on('GET', '/transactions', { status: 200, data: { data: [], meta: { page: 1, per_page: 50, total: 0 } } });
+    await store.dispatch((plaidIntegrationApi.endpoints as any).getTransactions.initiate(undefined));
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: [fixtures.item({ status: 'active', syncing: false })] } });
 
     const { accounts: _omitted, ...payload } = fixtures.item({ status: 'active', syncing: false, last_success_at: '2026-12-04T11:00:00Z' });
     handler!.handler(payload, store.dispatch);
 
-    const [cached] = cachedItems(store);
-    expect(cached.status).toBe('active');
-    expect(cached.syncing).toBe(false);
-    expect(cached.last_success_at).toBe('2026-12-04T11:00:00Z');
-    expect(cached.accounts, 'the accounts the payload does not carry are kept').toHaveLength(1);
-    expect(fakeBackend.calls('GET', '/items'), 'no refetch for a known id').toHaveLength(1);
+    expect(cachedItems(store)[0].status, 'the status is shown at once').toBe('active');
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+    await waitFor(() => expect(fakeBackend.calls('GET', '/transactions')).toHaveLength(2));
+    await waitFor(() => expect(cachedItems(store)[0].accounts, 'the accounts the download wrote appear').toHaveLength(1));
+  });
+
+  /**
+   * T081 regression (D2). A finished removal: with "delete them" the link is
+   * gone and must leave the screen (it stayed, labelled disconnected); with
+   * "keep" its accounts and rows become disconnected (FR-026).
+   */
+  it('refetches the links and the transactions when a link becomes disconnected', async () => {
+    const handler = handlerFor(EVENT);
+    const store = await storeWithCachedItems([fixtures.item({ status: 'removing', syncing: false })]);
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: [] } });
+
+    const { accounts: _omitted, ...payload } = fixtures.item({ status: 'disconnected', syncing: false });
+    handler!.handler(payload, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+    await waitFor(() => expect(cachedItems(store), 'a deleted link leaves the list').toHaveLength(0));
   });
 
   it('falls back to invalidating Items for an id it does not hold', async () => {
