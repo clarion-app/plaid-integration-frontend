@@ -1,15 +1,15 @@
-import { BackendType } from "@clarion-app/types";
-import { createBackendConfig } from "@clarion-app/frontend-base";
-import { plaidIntegrationApi } from "./plaidIntegrationApi";
-import { Message } from "./Message";
-import { Messages } from "./Messages";
+import { plaidIntegrationApi } from './plaidIntegrationApi';
+import { Transactions } from './Transactions';
+import { Links } from './Links';
+import { PlaidSettings } from './PlaidSettings';
+import { OAuthReturn } from './OAuthReturn';
 
-const _config = createBackendConfig();
-export const backend: BackendType = _config.backend;
-export const updateFrontend: (config: BackendType) => void = _config.updateFrontend;
+export { backend, updateFrontend } from './config';
 
 export {
-    plaidIntegrationApi,
-    Message,
-    Messages,
+  plaidIntegrationApi,
+  Transactions,
+  Links,
+  PlaidSettings,
+  OAuthReturn,
 };

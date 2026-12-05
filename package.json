@@ -36,20 +36,36 @@
       ],
       "routes": [
         {
-          "path": "/clarion-app/plaid-integration/messages",
-          "element": "<Messages />"
+          "path": "/clarion-app/plaid-integration/transactions",
+          "element": "<Transactions />"
         },
         {
-          "path": "/clarion-app/plaid-integration/messages/:id",
-          "element": "<Message />"
+          "path": "/clarion-app/plaid-integration/links",
+          "element": "<Links />"
+        },
+        {
+          "path": "/clarion-app/plaid-integration/settings",
+          "element": "<PlaidSettings />"
+        },
+        {
+          "path": "/clarion-app/plaid-integration/oauth-return",
+          "element": "<OAuthReturn />"
         }
       ],
       "menu": {
-        "name": "PlaidIntegration Application",
+        "name": "Finances",
         "entries": [
           {
-            "name": "Messages",
-            "path": "/clarion-app/plaid-integration/messages"
+            "name": "Transactions",
+            "path": "/clarion-app/plaid-integration/transactions"
+          },
+          {
+            "name": "Linked accounts",
+            "path": "/clarion-app/plaid-integration/links"
+          },
+          {
+            "name": "Plaid settings",
+            "path": "/clarion-app/plaid-integration/settings"
           }
         ]
       }
