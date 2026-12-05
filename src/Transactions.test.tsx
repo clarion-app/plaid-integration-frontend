@@ -1,6 +1,8 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useLocation } from 'react-router-dom';
 
 /**
  * T036 — the Transactions screen, unfiltered (contracts/api.md
@@ -114,5 +116,180 @@ describe('Transactions (unfiltered)', () => {
 
     expect(await screen.findByText(/no transactions/i)).toBeInTheDocument();
     await waitFor(() => expect(fakeBackend.calls('GET', '/transactions')).toHaveLength(1));
+  });
+});
+
+/**
+ * T060 — filters, search and paging on the Transactions screen, through the
+ * real slice (contracts/api.md §GET /transactions; FR-015, FR-016, FR-019).
+ * The accounts offered come from GET /items. The filters live in the URL's
+ * query string, so a reload keeps them.
+ */
+describe('Transactions (filters, search and paging)', () => {
+  const items = [
+    fixtures.item({
+      accounts: [
+        fixtures.account(),
+        fixtures.account({ id: 'acc-uuid-2', name: 'Travel Card', mask: '4444', type: 'credit', subtype: 'credit card' }),
+      ],
+    }),
+  ];
+
+  /** Renders the current location so a test can read the URL. */
+  function LocationProbe() {
+    const location = useLocation();
+    return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
+  }
+
+  const screenAt = (entry: string = PATH) => renderAtRoute(<><Transactions /><LocationProbe /></>, PATH, entry);
+  const transactionCalls = () => fakeBackend.calls('GET', '/transactions');
+  const lastParams = () => transactionCalls()[transactionCalls().length - 1]?.params ?? {};
+  const currentSearch = () => new URLSearchParams((screen.getByTestId('location').textContent ?? '').split('?')[1] ?? '');
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: items } });
+    fakeBackend.on('GET', '/transactions', { status: 200, data: fixtures.page(rows) });
+  });
+
+  it('the account select, dates, amounts and search set the query arguments', async () => {
+    screenAt();
+    await rowFor('Fixture Coffee Shop');
+
+    const account = await screen.findByLabelText(/^account$/i);
+    await waitFor(() => expect(Array.from((account as HTMLSelectElement).options).map((o) => o.value)).toContain('acc-uuid-2'));
+    const user = userEvent.setup();
+    await user.selectOptions(account, 'acc-uuid-2');
+    await waitFor(() => expect(lastParams()).toEqual(expect.objectContaining({ account_id: 'acc-uuid-2' })));
+
+    fireEvent.change(screen.getByLabelText(/^from$/i), { target: { value: '2026-11-01' } });
+    fireEvent.change(screen.getByLabelText(/^to$/i), { target: { value: '2026-11-30' } });
+    await user.type(screen.getByLabelText(/^min amount$/i), '20');
+    await user.type(screen.getByLabelText(/^max amount$/i), '50');
+    await user.type(screen.getByLabelText(/^search$/i), 'coffee');
+
+    await waitFor(
+      () =>
+        expect(lastParams()).toEqual(
+          expect.objectContaining({
+            account_id: 'acc-uuid-2',
+            from: '2026-11-01',
+            to: '2026-11-30',
+            min_amount: '20',
+            max_amount: '50',
+            q: 'coffee',
+          }),
+        ),
+      { timeout: 3000 },
+    );
+  });
+
+  it('search is debounced: no request for each partial word', async () => {
+    screenAt();
+    await rowFor('Fixture Coffee Shop');
+
+    await userEvent.setup().type(await screen.findByLabelText(/^search$/i), 'coffee');
+    await waitFor(() => expect(lastParams().q).toBe('coffee'), { timeout: 3000 });
+
+    const searched = transactionCalls().map((c) => c.params.q).filter((q) => q !== undefined);
+    expect(searched).toEqual(['coffee']);
+  });
+
+  it('shows "No transactions match" when the filters return nothing', async () => {
+    fakeBackend.on('GET', '/transactions', (request) => ({
+      status: 200,
+      data: fixtures.page(request.params.q ? [] : rows),
+    }));
+
+    screenAt();
+    await rowFor('Fixture Coffee Shop');
+    expect(screen.queryByText(/no transactions match/i)).not.toBeInTheDocument();
+
+    await userEvent.setup().type(await screen.findByLabelText(/^search$/i), 'zzz');
+
+    expect(await screen.findByText(/no transactions match/i, undefined, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.queryAllByRole('row').filter((r) => (r.textContent ?? '').includes('Fixture Coffee Shop'))).toHaveLength(0);
+  });
+
+  it('shows pagination controls and requests the next page', async () => {
+    fakeBackend.on('GET', '/transactions', (request) => ({
+      status: 200,
+      data: fixtures.page(rows, { page: Number(request.params.page ?? 1), per_page: 50, total: 120 }),
+    }));
+
+    screenAt();
+    await rowFor('Fixture Coffee Shop');
+
+    expect(await screen.findByText(/page 1 of 3/i)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: /next/i }));
+    await waitFor(() => expect(lastParams().page).toBe('2'));
+    expect(await screen.findByText(/page 2 of 3/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /previous/i })).toBeEnabled();
+  });
+
+  it('changing a filter goes back to the first page', async () => {
+    fakeBackend.on('GET', '/transactions', (request) => ({
+      status: 200,
+      data: fixtures.page(rows, { page: Number(request.params.page ?? 1), per_page: 50, total: 120 }),
+    }));
+
+    screenAt();
+    await rowFor('Fixture Coffee Shop');
+    await userEvent.setup().click(await screen.findByRole('button', { name: /next/i }));
+    await waitFor(() => expect(lastParams().page).toBe('2'));
+
+    const account = await screen.findByLabelText(/^account$/i);
+    await waitFor(() => expect(Array.from((account as HTMLSelectElement).options).map((o) => o.value)).toContain('acc-uuid-2'));
+    await userEvent.setup().selectOptions(account, 'acc-uuid-2');
+
+    await waitFor(() => expect(lastParams().account_id).toBe('acc-uuid-2'));
+    expect(lastParams().page ?? '1').toBe('1');
+  });
+
+  it('reads the filters from the URL query string, so a reload keeps them', async () => {
+    const entry = `${PATH}?account_id=acc-uuid-2&from=2026-11-01&to=2026-11-30&min_amount=20&max_amount=50&q=coffee`;
+    screenAt(entry);
+
+    await waitFor(() => expect(transactionCalls().length).toBeGreaterThan(0));
+    expect(transactionCalls()[0].params).toEqual(
+      expect.objectContaining({
+        account_id: 'acc-uuid-2',
+        from: '2026-11-01',
+        to: '2026-11-30',
+        min_amount: '20',
+        max_amount: '50',
+        q: 'coffee',
+      }),
+    );
+    expect(((await screen.findByLabelText(/^search$/i)) as HTMLInputElement).value).toBe('coffee');
+    expect((screen.getByLabelText(/^from$/i) as HTMLInputElement).value).toBe('2026-11-01');
+    await waitFor(() => expect((screen.getByLabelText(/^account$/i) as HTMLSelectElement).value).toBe('acc-uuid-2'));
+  });
+
+  it('writes the filters to the URL, and a reload at that URL restores them', async () => {
+    const first = screenAt();
+    await rowFor('Fixture Coffee Shop');
+
+    fireEvent.change(await screen.findByLabelText(/^from$/i), { target: { value: '2026-10-01' } });
+    await userEvent.setup().type(screen.getByLabelText(/^search$/i), 'refund');
+
+    await waitFor(() => {
+      expect(currentSearch().get('from')).toBe('2026-10-01');
+      expect(currentSearch().get('q')).toBe('refund');
+    }, { timeout: 3000 });
+    const url = screen.getByTestId('location').textContent ?? '';
+
+    // Reload: a fresh store and router entered at the same URL.
+    first.unmount();
+    fakeBackend.reset();
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: items } });
+    fakeBackend.on('GET', '/transactions', { status: 200, data: fixtures.page(rows) });
+    await act(async () => {
+      screenAt(url);
+    });
+
+    await waitFor(() => expect(transactionCalls().length).toBeGreaterThan(0));
+    expect(transactionCalls()[0].params).toEqual(expect.objectContaining({ from: '2026-10-01', q: 'refund' }));
+    expect(((await screen.findByLabelText(/^search$/i)) as HTMLInputElement).value).toBe('refund');
   });
 });
