@@ -75,6 +75,12 @@ export interface ItemType {
   accounts: AccountType[];
 }
 
+/** DELETE /items/{id}?keep_data=…: whether the downloaded transactions are kept. */
+export interface RemoveItemPayload {
+  id: string;
+  keepData: boolean;
+}
+
 /** POST /items/{id}/refresh (202). */
 export type RefreshResultType = { queued: true } | { queued: false; reason: 'already_syncing' };
 

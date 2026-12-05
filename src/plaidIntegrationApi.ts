@@ -9,6 +9,7 @@ import type {
   LinkTokenType,
   MarkRepairedPayload,
   RefreshResultType,
+  RemoveItemPayload,
   SaveCredentialsPayload,
   TransactionPageType,
   TransactionQueryArgs,
@@ -69,6 +70,20 @@ export const plaidIntegrationApi = createApi({
       invalidatesTags: ['Items'],
     }),
 
+    /**
+     * DELETE /items/{id}?keep_data=true|false (202 {data: Item}, status
+     * removing). The revoke and cleanup run on the server's queue.
+     */
+    removeItem: build.mutation<ItemType, RemoveItemPayload>({
+      query: ({ id, keepData }) => ({
+        url: `/items/${encodeURIComponent(id)}`,
+        method: 'DELETE',
+        params: { keep_data: keepData ? 'true' : 'false' },
+      }),
+      transformResponse: (response: { data: ItemType }) => response.data,
+      invalidatesTags: ['Items', 'Transactions'],
+    }),
+
     getTransactions: build.query<TransactionPageType, TransactionQueryArgs | void>({
       query: (args) => ({ url: '/transactions', params: args ?? {} }),
       providesTags: ['Transactions'],
@@ -85,5 +100,6 @@ export const {
   useGetItemsQuery,
   useRefreshItemMutation,
   useMarkRepairedMutation,
+  useRemoveItemMutation,
   useGetTransactionsQuery,
 } = plaidIntegrationApi;

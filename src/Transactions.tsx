@@ -110,7 +110,14 @@ export function Transactions() {
                   {row.pending && <span className="ml-2 rounded bg-yellow-100 px-1 text-xs">pending</span>}
                 </td>
                 <td>{text(row.merchant_name)}</td>
-                <td>{text(row.account_name)}</td>
+                <td>
+                  {text(row.account_name)}
+                  {row.account_disconnected && (
+                    <span className="ml-2 rounded bg-gray-200 px-1 text-xs" title="This link was removed; its transactions were kept">
+                      Disconnected
+                    </span>
+                  )}
+                </td>
                 <td title={text(row.category_detailed)}>{humanizeCategory(row.category_primary)}</td>
                 <td className={row.direction === 'out' ? 'text-right' : 'text-right text-green-700'}>
                   <Money value={row.amount} currency={row.currency_code} direction={row.direction} />

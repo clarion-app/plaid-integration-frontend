@@ -10,19 +10,27 @@ import {
 } from './plaidIntegrationApi';
 import { LinkButton } from './components/LinkButton';
 import { Money } from './components/Money';
+import { RemoveLinkDialog } from './components/RemoveLinkDialog';
 import { formatTimestamp } from './components/formatting';
 import type { AccountType, ItemStatus, ItemType, UpdateMode } from './types';
 
 const SETTINGS_PATH = '/clarion-app/plaid-integration/settings';
+
+/** A link removed with its data kept, and its accounts (FR-026). */
+const DISCONNECTED_LABEL = 'Disconnected — no longer updated';
 
 const STATUS_LABELS: Record<ItemStatus, string> = {
   active: 'Active',
   syncing_history: 'Downloading history',
   failed: 'Failed',
   needs_attention: 'Needs attention',
-  removing: 'Removing',
-  disconnected: 'Disconnected',
+  removing: 'Removing…',
+  disconnected: DISCONNECTED_LABEL,
 };
+
+/** R5: shown for a removed link whose revoke Plaid never confirmed (FR-025). */
+const REVOKE_UNCONFIRMED_NOTICE =
+  "Clarion could not confirm with Plaid that access was revoked. Remove this link from your Plaid dashboard to stop Plaid's access and billing.";
 
 function AccountRow({ account }: { account: AccountType }) {
   return (
@@ -37,6 +45,7 @@ function AccountRow({ account }: { account: AccountType }) {
         Available: <Money value={account.available_balance} currency={account.currency_code} />
       </span>
       {account.closed && <span className="text-gray-600">Closed or no longer shared</span>}
+      {account.disconnected && <span className="text-gray-600">{DISCONNECTED_LABEL}</span>}
     </li>
   );
 }
@@ -164,6 +173,31 @@ function UpdateModeControls({ item }: { item: ItemType }) {
   );
 }
 
+/**
+ * Remove (FR-024): every link except one already being removed, including a
+ * disconnected one (its kept data can still be deleted). Opens the dialog
+ * that asks whether to keep the downloaded transactions.
+ */
+function RemoveControl({ item }: { item: ItemType }) {
+  const [open, setOpen] = useState(false);
+
+  if (item.status === 'removing') {
+    return null;
+  }
+
+  return (
+    <div className="mt-2 text-sm">
+      {open ? (
+        <RemoveLinkDialog item={item} onClose={() => setOpen(false)} />
+      ) : (
+        <button type="button" className="rounded border px-2 py-1" onClick={() => setOpen(true)}>
+          Remove link
+        </button>
+      )}
+    </div>
+  );
+}
+
 function ItemCard({ item }: { item: ItemType }) {
   return (
     <li className="rounded border p-3" data-testid={`item-${item.id}`}>
@@ -176,8 +210,10 @@ function ItemCard({ item }: { item: ItemType }) {
       {item.no_transactions_reported && (
         <p className="text-sm text-gray-600">No transactions were reported for these accounts.</p>
       )}
+      {item.revoke_unconfirmed && <p className="text-sm text-red-700">{REVOKE_UNCONFIRMED_NOTICE}</p>}
       <RefreshControl item={item} />
       <UpdateModeControls item={item} />
+      <RemoveControl item={item} />
       <ul className="mt-2">
         {item.accounts.map((account) => (
           <AccountRow key={account.id} account={account} />
