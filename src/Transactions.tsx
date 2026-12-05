@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useGetItemsQuery, useGetTransactionsQuery } from './plaidIntegrationApi';
+import { Logo } from './components/Logo';
 import { Money } from './components/Money';
 import { humanize, humanizeCategory, text } from './components/formatting';
 import { TransactionDetail } from './components/TransactionDetail';
@@ -122,7 +123,10 @@ export function Transactions() {
                   {row.payment_channel && <span className="tag is-light ml-2">{humanize(row.payment_channel)}</span>}
                   {row.pending && <span className="tag is-warning is-light ml-2">pending</span>}
                 </td>
-                <td>{text(row.merchant_name)}</td>
+                <td>
+                  <Logo logoId={row.logo_id} size={24} />
+                  {text(row.merchant_name)}
+                </td>
                 <td>
                   {text(row.account_name)}
                   {row.account_disconnected && (

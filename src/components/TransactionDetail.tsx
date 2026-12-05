@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { TransactionType } from '../types';
+import { Logo } from './Logo';
 import { formatDateTime, humanize, safeWebsiteHref, text } from './formatting';
 
 export interface TransactionDetailProps {
@@ -99,6 +100,7 @@ export function TransactionDetail({ transaction, onClose }: TransactionDetailPro
         tabIndex={-1}
       >
         <header className="modal-card-head">
+          <Logo logoId={tx.logo_id} size={40} />
           <p id={titleId} className="modal-card-title">
             {tx.name}
           </p>
