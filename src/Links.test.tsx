@@ -415,7 +415,7 @@ describe('Links', () => {
       renderAtRoute(<Links />, PATH);
 
       expect(await screen.findByText(/Your institution is not responding right now/)).toBeInTheDocument();
-      expect(card().getByText(/last updated/i).textContent).toContain(new Date('2026-12-02T07:15:00Z').toLocaleString());
+      expect(card().getByText(/^Clarion last downloaded from Plaid:/).textContent).toContain(new Date('2026-12-02T07:15:00Z').toLocaleString());
     });
 
     const everyState: Array<[string, Record<string, unknown>]> = [
@@ -842,6 +842,143 @@ describe('Links', () => {
         expect(await screen.findByText('Repaired. Downloading resumes now.')).toBeInTheDocument();
         expect(screen.queryByText(/confirm the new expiry date/)).not.toBeInTheDocument();
       });
+    });
+  });
+
+  describe('connection health: Plaid and the bank (FR-012 to FR-015, FR-021)', () => {
+    const ITEM_ID = 'item-uuid-1';
+    const BANK_SUCCESS = '2026-12-01T08:30:00Z';
+    const BANK_FAILURE = '2026-12-03T22:15:00Z';
+    const CHECKED = '2026-12-05T09:00:00Z';
+    const STALE_TITLE = 'Plaid has not updated from your bank recently; balances and transactions may be out of date.';
+
+    const health = (overrides: Record<string, unknown>) => ({
+      consent_expires_at: null,
+      consent_state: null,
+      consent_warning: false,
+      bank_last_success_at: null,
+      bank_last_failure_at: null,
+      bank_latest_failed: null,
+      stale: null,
+      checked_at: null,
+      problem: null,
+      ...overrides,
+    });
+
+    const seed = (overrides: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+      withKeys([fixtures.item({ connection_health: health(overrides), ...extra })]);
+
+    function card() {
+      return within(screen.getByTestId(`item-${ITEM_ID}`));
+    }
+
+    it('the header time is labelled as Clarion\'s own download, and "Last updated:" is gone', async () => {
+      seed({});
+
+      renderAtRoute(<Links />, PATH);
+
+      await screen.findByTestId(`item-${ITEM_ID}`);
+      expect(card().getByText(/^Clarion last downloaded from Plaid:/)).toHaveTextContent(
+        `Clarion last downloaded from Plaid: ${new Date('2026-12-04T10:00:00Z').toLocaleString()}`,
+      );
+      expect(card().queryByText(/Last updated:/)).not.toBeInTheDocument();
+    });
+
+    it('shows Plaid\'s last bank update with its own time, distinct from the download time', async () => {
+      seed({ bank_last_success_at: BANK_SUCCESS });
+
+      renderAtRoute(<Links />, PATH);
+
+      const line = await screen.findByText(/^Plaid last updated from your bank:/);
+      expect(line).toHaveTextContent(`Plaid last updated from your bank: ${new Date(BANK_SUCCESS).toLocaleString()}`);
+      expect(line).not.toHaveTextContent(new Date('2026-12-04T10:00:00Z').toLocaleString());
+    });
+
+    it.each([
+      ['no check yet', null],
+      ['a check that ran', CHECKED],
+    ])('reads "Not known yet", never "Never", when the bank update is null with %s', async (_name, checkedAt) => {
+      seed({ bank_last_success_at: null, checked_at: checkedAt });
+
+      renderAtRoute(<Links />, PATH);
+
+      const line = await screen.findByText(/^Plaid last updated from your bank:/);
+      expect(line).toHaveTextContent('Plaid last updated from your bank: Not known yet');
+      expect(line).not.toHaveTextContent(/never/i);
+    });
+
+    it('shows when Clarion last checked the connection with Plaid, and no such line when it has not', async () => {
+      seed({ checked_at: CHECKED });
+      renderAtRoute(<Links />, PATH);
+
+      const line = await screen.findByText(/^Clarion last checked this connection with Plaid:/);
+      expect(line).toHaveTextContent(`Clarion last checked this connection with Plaid: ${new Date(CHECKED).toLocaleString()}`);
+
+      cleanup();
+      fakeBackend.reset();
+      seed({ checked_at: null });
+      renderAtRoute(<Links />, PATH);
+
+      await screen.findByTestId(`item-${ITEM_ID}`);
+      expect(card().queryByText(/Clarion last checked this connection with Plaid/)).not.toBeInTheDocument();
+    });
+
+    it('shows the failure line with the failure time when Plaid\'s latest update failed', async () => {
+      seed({ bank_last_success_at: BANK_SUCCESS, bank_last_failure_at: BANK_FAILURE, bank_latest_failed: true });
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(/^Plaid's latest update from your bank failed on/)).toHaveTextContent(
+        `Plaid's latest update from your bank failed on ${new Date(BANK_FAILURE).toLocaleString()}.`,
+      );
+    });
+
+    it.each([false, null])('shows no failure line when bank_latest_failed is %s', async (value) => {
+      seed({ bank_last_success_at: BANK_SUCCESS, bank_last_failure_at: BANK_FAILURE, bank_latest_failed: value });
+
+      renderAtRoute(<Links />, PATH);
+
+      await screen.findByTestId(`item-${ITEM_ID}`);
+      expect(card().queryByText(/latest update from your bank failed/)).not.toBeInTheDocument();
+    });
+
+    it('shows the Stale tag with its title when stale is true, and the status tag is unchanged', async () => {
+      seed({ bank_last_success_at: BANK_SUCCESS, stale: true });
+
+      renderAtRoute(<Links />, PATH);
+
+      const tag = await screen.findByText('Stale');
+      expect(tag).toHaveAttribute('title', STALE_TITLE);
+      expect(tag).toHaveClass('tag', 'is-warning', 'is-light');
+      expect(card().getByText('Active')).toBeInTheDocument();
+    });
+
+    it.each([false, null])('shows no Stale tag when stale is %s', async (value) => {
+      seed({ bank_last_success_at: BANK_SUCCESS, stale: value });
+
+      renderAtRoute(<Links />, PATH);
+
+      await screen.findByTestId(`item-${ITEM_ID}`);
+      expect(card().queryByText('Stale')).not.toBeInTheDocument();
+    });
+
+    it.each(['failed', 'needs_attention', 'syncing_history'])('stale does not change the %s status tag', async (status) => {
+      seed({ stale: true }, { status });
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('Stale')).toBeInTheDocument();
+      const labels: Record<string, string> = { failed: 'Failed', needs_attention: 'Needs attention', syncing_history: 'Downloading history' };
+      expect(card().getAllByText(new RegExp(`^${labels[status]}`)).length).toBeGreaterThan(0);
+    });
+
+    it('never prints null, undefined or NaN for the bank fields', async () => {
+      seed({});
+
+      renderAtRoute(<Links />, PATH);
+
+      await screen.findByTestId(`item-${ITEM_ID}`);
+      expect(document.body.textContent ?? '').not.toMatch(/null|undefined|NaN/);
     });
   });
 });

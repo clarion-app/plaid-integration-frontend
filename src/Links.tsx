@@ -104,6 +104,8 @@ function RefreshControl({ item }: { item: ItemType }) {
   );
 }
 
+const STALE_TITLE = 'Plaid has not updated from your bank recently; balances and transactions may be out of date.';
+
 /** States in which the link's shared accounts may be changed (FR-034, R11). */
 const ACCOUNTS_UPDATABLE: ItemStatus[] = ['active', 'failed'];
 
@@ -134,12 +136,21 @@ function HealthPanel({ item }: { item: ItemType }) {
     consent = <p className="is-size-7 has-text-grey mt-2">Access expired on {expiry}.</p>;
   }
 
-  if (consent === null && health.problem === null) {
-    return null;
-  }
-
   return (
     <>
+      <p className="is-size-7 has-text-grey mt-2">
+        Plaid last updated from your bank: {health.bank_last_success_at === null ? 'Not known yet' : formatTimestamp(health.bank_last_success_at)}
+      </p>
+      {health.checked_at !== null && (
+        <p className="is-size-7 has-text-grey mt-1">
+          Clarion last checked this connection with Plaid: {formatTimestamp(health.checked_at)}
+        </p>
+      )}
+      {health.bank_latest_failed === true && health.bank_last_failure_at !== null && (
+        <p className="is-size-7 has-text-grey mt-1">
+          Plaid's latest update from your bank failed on {formatTimestamp(health.bank_last_failure_at)}.
+        </p>
+      )}
       {consent}
       {health.problem !== null && <p className="is-size-7 has-text-grey mt-2">{health.problem}</p>}
     </>
@@ -283,7 +294,12 @@ function ItemCard({ item }: { item: ItemType }) {
       <div className="is-flex is-flex-wrap-wrap is-align-items-center is-column-gap-3">
         <h2 className="title is-5 mb-0">{item.institution_name}</h2>
         <span className={`tag ${STATUS_TAGS[item.status] ?? 'is-light'}`}>{STATUS_LABELS[item.status] ?? item.status}</span>
-        <span className="is-size-7 has-text-grey">Last updated: {formatTimestamp(item.last_success_at)}</span>
+        {item.connection_health.stale === true && (
+          <span className="tag is-warning is-light" title={STALE_TITLE}>
+            Stale
+          </span>
+        )}
+        <span className="is-size-7 has-text-grey">Clarion last downloaded from Plaid: {formatTimestamp(item.last_success_at)}</span>
       </div>
       {item.message && <div className="notification is-danger is-light py-2 px-3 mt-3 mb-0 is-size-7">{item.message}</div>}
       {item.no_transactions_reported && (

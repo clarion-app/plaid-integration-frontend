@@ -102,4 +102,34 @@ describe('Links via its declared route', () => {
     expect(await screen.findByText(/Access to Expiring Platypus Bank expires on .*Use Repair to renew it before downloads stop/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^repair$/i })).toBeInTheDocument();
   });
+
+  it('shows both labelled times and the last-checked line of a seeded item when mounted with no props', async () => {
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            institution_name: 'Fresh Platypus Bank',
+            connection_health: {
+              ...fixtures.item().connection_health,
+              bank_last_success_at: '2026-12-01T08:30:00Z',
+              bank_last_failure_at: '2026-12-03T22:15:00Z',
+              bank_latest_failed: true,
+              stale: true,
+              checked_at: '2026-12-05T09:00:00Z',
+            },
+          }),
+        ],
+      },
+    });
+
+    renderAtRoute(<Links />, PATH);
+
+    expect(await screen.findByText(/^Clarion last downloaded from Plaid:/)).toBeInTheDocument();
+    expect(screen.getByText(/^Plaid last updated from your bank:/)).toHaveTextContent(new Date('2026-12-01T08:30:00Z').toLocaleString());
+    expect(screen.getByText(/^Clarion last checked this connection with Plaid:/)).toHaveTextContent(new Date('2026-12-05T09:00:00Z').toLocaleString());
+    expect(screen.getByText(/^Plaid's latest update from your bank failed on/)).toBeInTheDocument();
+    expect(screen.getByText('Stale')).toBeInTheDocument();
+  });
 });
