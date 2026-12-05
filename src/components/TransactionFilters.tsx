@@ -1,6 +1,13 @@
+import { useEffect, useId, useRef, useState } from 'react';
+
 /**
- * The transaction filter bar (FR-015, FR-016). T061 stub: the types are
- * fixed by the tests; the component is implemented in T062.
+ * The transaction filter bar (FR-015, FR-016). Controlled: the screen owns the
+ * values (they live in the URL) and every change is reported as the whole next
+ * set of filters. The account, dates and amounts report on each change; the
+ * search box keeps its own text and reports once typing has paused.
+ *
+ * Amounts are kept and reported as the text typed, never as a Number; the
+ * server compares them as decimals.
  */
 
 export interface TransactionFilterValues {
@@ -24,8 +31,105 @@ export interface TransactionFiltersProps {
   onChange: (next: TransactionFilterValues) => void;
 }
 
-export function TransactionFilters(_props: TransactionFiltersProps) {
-  return null;
+/** How long the search box waits after the last keystroke before reporting. */
+export const SEARCH_DEBOUNCE_MS = 350;
+
+function accountLabel(account: TransactionFilterAccount): string {
+  return account.mask ? `${account.name} ••${account.mask}` : account.name;
+}
+
+export function TransactionFilters({ value, accounts, onChange }: TransactionFiltersProps) {
+  const [searchText, setSearchText] = useState(value.q ?? '');
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // The debounced report must use the filters as they are when it fires, not
+  // as they were at the keystroke.
+  const latest = useRef({ value, onChange });
+  latest.current = { value, onChange };
+
+  // A q set from outside (the URL, a reset) replaces the box's text.
+  useEffect(() => {
+    setSearchText(value.q ?? '');
+  }, [value.q]);
+
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const set = (key: keyof TransactionFilterValues, next: string) => {
+    onChange({ ...value, [key]: next });
+  };
+
+  const onSearch = (next: string) => {
+    setSearchText(next);
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      const { value: current, onChange: report } = latest.current;
+      if ((current.q ?? '') !== next) report({ ...current, q: next });
+    }, SEARCH_DEBOUNCE_MS);
+  };
+
+  const id = useId();
+  const input = 'rounded border px-2 py-1';
+
+  return (
+    <div className="mb-3 flex flex-wrap items-end gap-3" role="search">
+      <div className="flex flex-col text-sm">
+        <label htmlFor={`${id}-account`}>Account</label>
+        <select
+          id={`${id}-account`}
+          className={input}
+          value={value.account_id ?? ''}
+          onChange={(e) => set('account_id', e.target.value)}
+        >
+          <option value="">All accounts</option>
+          {accounts.map((account) => (
+            <option key={account.id} value={account.id}>
+              {accountLabel(account)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex flex-col text-sm">
+        <label htmlFor={`${id}-from`}>From</label>
+        <input id={`${id}-from`} type="date" className={input} value={value.from ?? ''} onChange={(e) => set('from', e.target.value)} />
+      </div>
+      <div className="flex flex-col text-sm">
+        <label htmlFor={`${id}-to`}>To</label>
+        <input id={`${id}-to`} type="date" className={input} value={value.to ?? ''} onChange={(e) => set('to', e.target.value)} />
+      </div>
+      <div className="flex flex-col text-sm">
+        <label htmlFor={`${id}-min`}>Min amount</label>
+        <input
+          id={`${id}-min`}
+          type="text"
+          inputMode="decimal"
+          className={`${input} w-24`}
+          value={value.min_amount ?? ''}
+          onChange={(e) => set('min_amount', e.target.value)}
+        />
+      </div>
+      <div className="flex flex-col text-sm">
+        <label htmlFor={`${id}-max`}>Max amount</label>
+        <input
+          id={`${id}-max`}
+          type="text"
+          inputMode="decimal"
+          className={`${input} w-24`}
+          value={value.max_amount ?? ''}
+          onChange={(e) => set('max_amount', e.target.value)}
+        />
+      </div>
+      <div className="flex flex-col text-sm">
+        <label htmlFor={`${id}-q`}>Search</label>
+        <input id={`${id}-q`} type="search" className={input} value={searchText} onChange={(e) => onSearch(e.target.value)} />
+      </div>
+    </div>
+  );
 }
 
 export default TransactionFilters;

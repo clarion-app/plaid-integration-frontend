@@ -95,6 +95,15 @@ export interface TransactionPageType {
 }
 
 export interface TransactionQueryArgs {
+  account_id?: string;
+  /** YYYY-MM-DD, inclusive. */
+  from?: string;
+  /** YYYY-MM-DD, inclusive. */
+  to?: string;
+  /** Bounds on the absolute amount, as typed (decimal strings, never Numbers). */
+  min_amount?: string;
+  max_amount?: string;
+  q?: string;
   page?: number;
   per_page?: number;
 }
