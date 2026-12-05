@@ -457,4 +457,114 @@ describe('Links', () => {
       }
     });
   });
+  describe('removing links (T076, FR-024 to FR-026)', () => {
+    const ITEM_ID = 'item-uuid-1';
+    const DISCONNECTED = 'Disconnected — no longer updated';
+    const UNCONFIRMED = /Clarion could not confirm with Plaid that access was revoked\. Remove this link from your Plaid dashboard/;
+
+    function card() {
+      return within(screen.getByTestId(`item-${ITEM_ID}`));
+    }
+
+    const disconnectedItem = (overrides: Record<string, unknown> = {}) =>
+      fixtures.item({
+        status: 'disconnected',
+        accounts: [
+          fixtures.account({ disconnected: true }),
+          fixtures.account({ id: 'acc-uuid-2', name: 'Savings', mask: '1111', subtype: 'savings', disconnected: true }),
+        ],
+        ...overrides,
+      });
+
+    it('a disconnected link and each of its accounts are labelled "Disconnected — no longer updated"', async () => {
+      withKeys([disconnectedItem()]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('First Platypus Bank')).toBeInTheDocument();
+      expect(card().getAllByText(DISCONNECTED).length).toBeGreaterThan(0);
+      for (const name of ['Checking', 'Savings']) {
+        const row = card().getByText(name).closest('li');
+        expect(row, `${name} is listed`).not.toBeNull();
+        expect(row!.textContent, `${name} is marked disconnected`).toContain(DISCONNECTED);
+      }
+      expect(card().queryByRole('button', { name: /refresh now/i })).not.toBeInTheDocument();
+    });
+
+    it('an account of a connected link is not labelled disconnected', async () => {
+      withKeys([fixtures.item()]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('First Platypus Bank')).toBeInTheDocument();
+      expect(card().queryByText(/no longer updated/i)).not.toBeInTheDocument();
+    });
+
+    it('a link being removed shows "Removing…" and offers no action', async () => {
+      withKeys([fixtures.item({ status: 'removing' })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('First Platypus Bank')).toBeInTheDocument();
+      expect(card().getByText(/Removing…/)).toBeInTheDocument();
+      expect(card().queryAllByRole('button')).toHaveLength(0);
+    });
+
+    it('a kept link whose revoke Plaid never confirmed tells the user to remove it in their Plaid dashboard', async () => {
+      withKeys([disconnectedItem({ revoke_unconfirmed: true })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('First Platypus Bank')).toBeInTheDocument();
+      expect(card().getByText(UNCONFIRMED)).toBeInTheDocument();
+    });
+
+    it('a confirmed revoke shows no Plaid dashboard notice', async () => {
+      withKeys([disconnectedItem({ revoke_unconfirmed: false })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('First Platypus Bank')).toBeInTheDocument();
+      expect(card().queryByText(UNCONFIRMED)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['active', {}],
+      ['failed', { status: 'failed', message: 'Plaid had a temporary problem. Clarion will try again shortly.' }],
+      ['needs_attention (sign in)', { status: 'needs_attention', attention_reason: 'ITEM_LOGIN_REQUIRED', message: 'Sign in again.' }],
+      ['needs_attention (keys_changed)', { status: 'needs_attention', attention_reason: 'keys_changed', message: 'Keys changed.' }],
+      ['needs_attention (transactions_unavailable)', { status: 'needs_attention', attention_reason: 'transactions_unavailable', message: 'No history.' }],
+      ['disconnected (kept data can still be deleted)', { status: 'disconnected' }],
+    ] as Array<[string, Record<string, unknown>]>)('a %s link offers Remove', async (_name, state) => {
+      withKeys([fixtures.item(state)]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('First Platypus Bank')).toBeInTheDocument();
+      expect(card().getByRole('button', { name: /remove/i })).toBeInTheDocument();
+      cleanup();
+    });
+
+    it('Remove opens the dialog, and the chosen removal is sent and the list fetched again', async () => {
+      const user = userEvent.setup();
+      withKeys([fixtures.item()]);
+      fakeBackend.on('DELETE', `/items/${ITEM_ID}`, { status: 202, data: { data: fixtures.item({ status: 'removing' }) } });
+
+      renderAtRoute(<Links />, PATH);
+      expect(await screen.findByText('First Platypus Bank')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      const itemsFetches = fakeBackend.calls('GET', '/items').length;
+
+      await user.click(card().getByRole('button', { name: /remove/i }));
+      const dialog = within(await screen.findByRole('dialog'));
+      expect(fakeBackend.calls('DELETE', `/items/${ITEM_ID}`)).toHaveLength(0);
+      await user.click(dialog.getByRole('radio', { name: /delete them/i }));
+      await user.click(dialog.getByRole('button', { name: /^remove$/i }));
+
+      await waitFor(() => expect(fakeBackend.calls('DELETE', `/items/${ITEM_ID}`)).toHaveLength(1));
+      expect(fakeBackend.calls('DELETE', `/items/${ITEM_ID}`)[0].params.keep_data).toBe('false');
+      await waitFor(() => expect(fakeBackend.calls('GET', '/items').length).toBeGreaterThan(itemsFetches));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+  });
 });

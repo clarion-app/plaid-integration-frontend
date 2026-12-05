@@ -109,6 +109,21 @@ describe('Transactions (unfiltered)', () => {
     expect(document.body.textContent).not.toMatch(/null|undefined|NaN/);
   });
 
+  it('marks rows of a removed link whose data was kept with a "Disconnected" badge (FR-026)', async () => {
+    fakeBackend.on('GET', '/transactions', {
+      status: 200,
+      data: fixtures.page([
+        fixtures.transaction(),
+        fixtures.transaction({ id: 'tx-uuid-9', name: 'Fixture Kept Row', account_id: 'acc-uuid-9', account_name: 'Old Checking', account_disconnected: true }),
+      ]),
+    });
+
+    renderAtRoute(<Transactions />, PATH);
+
+    expect((await rowFor('Fixture Kept Row')).textContent).toMatch(/Disconnected/);
+    expect((await rowFor('Fixture Coffee Shop')).textContent).not.toMatch(/Disconnected/i);
+  });
+
   it('shows an empty state when there are no transactions', async () => {
     fakeBackend.on('GET', '/transactions', { status: 200, data: fixtures.page([]) });
 
