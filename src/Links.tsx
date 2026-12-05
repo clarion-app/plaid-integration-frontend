@@ -9,6 +9,7 @@ import {
   useRefreshItemMutation,
 } from './plaidIntegrationApi';
 import { LinkButton } from './components/LinkButton';
+import { Logo } from './components/Logo';
 import { Money } from './components/Money';
 import { RemoveLinkDialog } from './components/RemoveLinkDialog';
 import { formatTimestamp, safeWebsiteHref } from './components/formatting';
@@ -318,6 +319,7 @@ function ItemCard({ item }: { item: ItemType }) {
   return (
     <li className="box" data-testid={`item-${item.id}`}>
       <div className="is-flex is-flex-wrap-wrap is-align-items-center is-column-gap-3">
+        <Logo logoId={item.institution?.logo_id ?? null} size={40} />
         <h2 className="title is-5 mb-0">{item.institution_name}</h2>
         <span className={`tag ${STATUS_TAGS[item.status] ?? 'is-light'}`}>{STATUS_LABELS[item.status] ?? item.status}</span>
         {item.connection_health.stale === true && (
