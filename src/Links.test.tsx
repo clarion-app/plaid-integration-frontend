@@ -170,4 +170,72 @@ describe('Links', () => {
     expect(text).toMatch(/last updated/i);
     expect(text).not.toMatch(/null|undefined|NaN/);
   });
+  describe('keeping links current (T051, FR-012, FR-013)', () => {
+    const REFRESH = '/items/item-uuid-1/refresh';
+
+    /** GET /items reports syncing once a refresh has been accepted. */
+    function withRefreshableItem(reply: { status: number; data: unknown }, base: Record<string, unknown> = {}) {
+      withKeys();
+      let refreshed = false;
+      fakeBackend.on('GET', '/items', () => ({
+        status: 200,
+        data: { data: [fixtures.item({ ...base, syncing: refreshed })] },
+      }));
+      fakeBackend.on('POST', REFRESH, () => {
+        refreshed = (reply.data as { queued?: boolean })?.queued === true;
+        return reply;
+      });
+    }
+
+    it('"Refresh now" posts the refresh and shows "Downloading…" while the link is syncing', async () => {
+      withRefreshableItem({ status: 202, data: { queued: true } });
+
+      renderAtRoute(<Links />, PATH);
+      expect(await screen.findByText('First Platypus Bank')).toBeInTheDocument();
+      expect(screen.queryByText(/Downloading…/)).not.toBeInTheDocument();
+
+      await userEvent.setup().click(await screen.findByRole('button', { name: /refresh now/i }));
+
+      await waitFor(() => expect(fakeBackend.calls('POST', REFRESH)).toHaveLength(1));
+      expect(await screen.findByText(/Downloading…/)).toBeInTheDocument();
+      expect(fakeBackend.calls('GET', '/items').length, 'the list is fetched again after the refresh').toBeGreaterThan(1);
+    });
+
+    it('a link that is already syncing shows "Downloading…"', async () => {
+      withKeys([fixtures.item({ syncing: true })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(/Downloading…/)).toBeInTheDocument();
+    });
+
+    it('already_syncing shows "Already downloading"', async () => {
+      withRefreshableItem({ status: 202, data: { queued: false, reason: 'already_syncing' } });
+
+      renderAtRoute(<Links />, PATH);
+      await userEvent.setup().click(await screen.findByRole('button', { name: /refresh now/i }));
+
+      await waitFor(() => expect(fakeBackend.calls('POST', REFRESH)).toHaveLength(1));
+      expect(await screen.findByText(/Already downloading/i)).toBeInTheDocument();
+    });
+
+    it('renders the last-updated time and a failed link\'s message', async () => {
+      withKeys([
+        fixtures.item({
+          status: 'failed',
+          message: 'Clarion could not download from Plaid. It will try again later.',
+          last_success_at: '2026-12-03T08:30:00Z',
+        }),
+      ]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(/Clarion could not download from Plaid\. It will try again later\./)).toBeInTheDocument();
+      const text = document.body.textContent ?? '';
+      expect(text).toMatch(/last updated/i);
+      expect(text).toContain('2026');
+      expect(text).not.toMatch(/last updated:?\s*never/i);
+      expect(text).not.toMatch(/null|undefined|NaN|Invalid Date/);
+    });
+  });
 });
