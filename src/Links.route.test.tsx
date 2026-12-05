@@ -132,4 +132,35 @@ describe('Links via its declared route', () => {
     expect(screen.getByText(/^Plaid's latest update from your bank failed on/)).toBeInTheDocument();
     expect(screen.getByText('Stale')).toBeInTheDocument();
   });
+
+  it('shows the institution details of a seeded item when mounted with no props', async () => {
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            institution_name: 'Routed Institution Bank',
+            institution: {
+              name: 'Routed Institution Inc',
+              website: 'https://www.routed.example',
+              oauth: true,
+              health: 'degraded',
+              health_checked_at: '2026-12-05T09:00:00Z',
+              problem_reported: true,
+            },
+          }),
+        ],
+      },
+    });
+
+    renderAtRoute(<Links />, PATH);
+
+    expect(await screen.findByText("Signs in on Routed Institution Inc's own website")).toBeInTheDocument();
+    expect(screen.getByText(/^Plaid's report on this institution:/)).toHaveTextContent(
+      `Having problems (checked ${new Date('2026-12-05T09:00:00Z').toLocaleString()})`,
+    );
+    expect(screen.getByText('Plaid reports problems at this institution')).toBeInTheDocument();
+    expect(document.body.querySelector('a[href="https://www.routed.example"]')).not.toBeNull();
+  });
 });

@@ -981,4 +981,162 @@ describe('Links', () => {
       expect(document.body.textContent ?? '').not.toMatch(/null|undefined|NaN/);
     });
   });
+
+  describe('institution details and outage reports', () => {
+    const ITEM_ID = 'item-uuid-1';
+    const CHECKED = '2026-12-05T09:00:00Z';
+    const CHECKED_TEXT = new Date(CHECKED).toLocaleString();
+    const PROBLEM_TAG = 'Plaid reports problems at this institution';
+    const OUTAGE =
+      'Plaid reports that Platypus Bank Inc is having problems right now. Clarion could not reach Plaid. It will try again shortly.';
+
+    const institution = (overrides: Record<string, unknown> = {}) => ({
+      name: 'Platypus Bank Inc',
+      website: 'https://www.platypus.example',
+      oauth: false,
+      health: 'healthy',
+      health_checked_at: CHECKED,
+      problem_reported: false,
+      ...overrides,
+    });
+
+    const seed = (overrides: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+      withKeys([fixtures.item({ institution: institution(overrides), ...extra })]);
+
+    function card() {
+      return within(screen.getByTestId(`item-${ITEM_ID}`));
+    }
+
+    it('renders the website as a link that opens in a new tab without an opener', async () => {
+      seed();
+
+      renderAtRoute(<Links />, PATH);
+
+      await screen.findByTestId(`item-${ITEM_ID}`);
+      const anchor = screen.getByTestId(`item-${ITEM_ID}`).querySelector('a[href="https://www.platypus.example"]');
+      expect(anchor).not.toBeNull();
+      expect(anchor).toHaveAttribute('target', '_blank');
+      const rel = (anchor as HTMLElement).getAttribute('rel') ?? '';
+      expect(rel.split(/\s+/)).toEqual(expect.arrayContaining(['noopener', 'noreferrer']));
+    });
+
+    it.each(['javascript:alert(1)', 'data:text/html,<b>x</b>', 'ftp://files.example'])(
+      'does not render the website %s as a link',
+      async (website) => {
+        seed({ website });
+
+        renderAtRoute(<Links />, PATH);
+
+        await screen.findByTestId(`item-${ITEM_ID}`);
+        const root = screen.getByTestId(`item-${ITEM_ID}`);
+        expect(root.querySelector('a[href^="javascript"], a[href^="data"], a[href^="ftp"]')).toBeNull();
+        expect(root.querySelector('[href*="alert"]')).toBeNull();
+      },
+    );
+
+    it('renders no website link when the website is null', async () => {
+      seed({ website: null });
+
+      renderAtRoute(<Links />, PATH);
+
+      await screen.findByTestId(`item-${ITEM_ID}`);
+      expect(screen.getByTestId(`item-${ITEM_ID}`).querySelector('a[target="_blank"]')).toBeNull();
+    });
+
+    it("says where the user signs in when oauth is true, by the institution's name", async () => {
+      seed({ oauth: true });
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText("Signs in on Platypus Bank Inc's own website")).toBeInTheDocument();
+    });
+
+    it("falls back to the link's institution name when the institution has none", async () => {
+      seed({ oauth: true, name: null });
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText("Signs in on First Platypus Bank's own website")).toBeInTheDocument();
+    });
+
+    it.each([false, null])('says nothing about signing in when oauth is %s', async (oauth) => {
+      seed({ oauth });
+
+      renderAtRoute(<Links />, PATH);
+
+      await screen.findByTestId(`item-${ITEM_ID}`);
+      expect(card().queryByText(/Signs in on/)).not.toBeInTheDocument();
+    });
+
+    it('shows a healthy report with its age and no problem tag', async () => {
+      seed();
+
+      renderAtRoute(<Links />, PATH);
+
+      const line = await screen.findByText(/^Plaid's report on this institution:/);
+      expect(line).toHaveTextContent(`Plaid's report on this institution: Healthy (checked ${CHECKED_TEXT})`);
+      expect(card().queryByText(PROBLEM_TAG)).not.toBeInTheDocument();
+    });
+
+    it.each(['degraded', 'down'])('shows "Having problems" with its age for a %s report', async (health) => {
+      seed({ health, problem_reported: true });
+
+      renderAtRoute(<Links />, PATH);
+
+      const line = await screen.findByText(/^Plaid's report on this institution:/);
+      expect(line).toHaveTextContent(`Plaid's report on this institution: Having problems (checked ${CHECKED_TEXT})`);
+      expect(card().getByText(PROBLEM_TAG)).toBeInTheDocument();
+    });
+
+    it('shows the problem tag only for problem_reported, never for a degraded health alone, and leaves the status tag', async () => {
+      seed({ health: 'degraded', problem_reported: false });
+
+      renderAtRoute(<Links />, PATH);
+
+      const line = await screen.findByText(/^Plaid's report on this institution:/);
+      expect(line).toHaveTextContent(`Having problems (checked ${CHECKED_TEXT})`);
+      expect(card().queryByText(PROBLEM_TAG)).not.toBeInTheDocument();
+      expect(card().getByText('Active')).toBeInTheDocument();
+    });
+
+    it('an outage report does not change the status tag of an active link', async () => {
+      seed({ health: 'down', problem_reported: true });
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(PROBLEM_TAG)).toBeInTheDocument();
+      expect(card().getByText('Active')).toBeInTheDocument();
+      expect(card().queryByText(/Needs attention|Failed/)).not.toBeInTheDocument();
+    });
+
+    it('shows no report line when the health is not known', async () => {
+      seed({ health: null, health_checked_at: null });
+
+      renderAtRoute(<Links />, PATH);
+
+      await screen.findByTestId(`item-${ITEM_ID}`);
+      expect(card().queryByText(/Plaid's report on this institution/)).not.toBeInTheDocument();
+      expect(document.body.textContent ?? '').not.toMatch(/null|undefined|NaN/);
+    });
+
+    it('shows nothing about an institution when there is none', async () => {
+      withKeys([fixtures.item()]);
+
+      renderAtRoute(<Links />, PATH);
+
+      await screen.findByTestId(`item-${ITEM_ID}`);
+      expect(card().queryByText(/Plaid's report on this institution/)).not.toBeInTheDocument();
+      expect(card().queryByText(/Signs in on/)).not.toBeInTheDocument();
+      expect(card().queryByText(PROBLEM_TAG)).not.toBeInTheDocument();
+    });
+
+    it('renders an outage message exactly as sent', async () => {
+      seed({ health: 'degraded', problem_reported: true }, { status: 'failed', message: OUTAGE });
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(OUTAGE)).toBeInTheDocument();
+      expect(card().getByText(PROBLEM_TAG)).toBeInTheDocument();
+    });
+  });
 });

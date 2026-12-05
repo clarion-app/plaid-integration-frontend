@@ -11,7 +11,7 @@ import {
 import { LinkButton } from './components/LinkButton';
 import { Money } from './components/Money';
 import { RemoveLinkDialog } from './components/RemoveLinkDialog';
-import { formatTimestamp } from './components/formatting';
+import { formatTimestamp, safeWebsiteHref } from './components/formatting';
 import type { AccountType, ItemStatus, ItemType, UpdateMode } from './types';
 
 const SETTINGS_PATH = '/clarion-app/plaid-integration/settings';
@@ -136,8 +136,34 @@ function HealthPanel({ item }: { item: ItemType }) {
     consent = <p className="is-size-7 has-text-grey mt-2">Access expired on {expiry}.</p>;
   }
 
+  const institution = item.institution;
+  const institutionName = institution?.name ?? item.institution_name;
+  const websiteHref = institution === null ? null : safeWebsiteHref(institution.website);
+
   return (
     <>
+      {institution !== null && institution.website !== null && (
+        <p className="is-size-7 has-text-grey mt-2">
+          Website:{' '}
+          {websiteHref === null ? (
+            institution.website
+          ) : (
+            <a href={websiteHref} target="_blank" rel="noopener noreferrer">
+              {institution.website}
+            </a>
+          )}
+        </p>
+      )}
+      {institution !== null && institution.oauth === true && (
+        <p className="is-size-7 has-text-grey mt-1">{`Signs in on ${institutionName}'s own website`}</p>
+      )}
+      {institution !== null && institution.health !== null && (
+        <p className="is-size-7 has-text-grey mt-1">
+          {`Plaid's report on this institution: ${institution.health === 'healthy' ? 'Healthy' : 'Having problems'}${
+            institution.health_checked_at === null ? '' : ` (checked ${formatTimestamp(institution.health_checked_at)})`
+          }`}
+        </p>
+      )}
       <p className="is-size-7 has-text-grey mt-2">
         Plaid last updated from your bank: {health.bank_last_success_at === null ? 'Not known yet' : formatTimestamp(health.bank_last_success_at)}
       </p>
@@ -298,6 +324,9 @@ function ItemCard({ item }: { item: ItemType }) {
           <span className="tag is-warning is-light" title={STALE_TITLE}>
             Stale
           </span>
+        )}
+        {item.institution?.problem_reported === true && (
+          <span className="tag is-warning is-light">Plaid reports problems at this institution</span>
         )}
         <span className="is-size-7 has-text-grey">Clarion last downloaded from Plaid: {formatTimestamp(item.last_success_at)}</span>
       </div>

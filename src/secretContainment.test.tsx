@@ -12,12 +12,18 @@ import userEvent from '@testing-library/user-event';
  * slice in a real store.
  */
 
+vi.mock('react-plaid-link', () => ({
+  usePlaidLink: () => ({ open: () => {}, ready: false, error: null, exit: () => {}, submit: () => {} }),
+  PlaidLink: () => null,
+}));
+
 vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
 vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
 
 import { fakeBackend, fixtures } from './testing/fakeBackend';
 import { renderAtRoute, TestStore } from './testing/renderWithStore';
 import { PlaidSettings } from './PlaidSettings';
+import { Links } from './Links';
 
 const PATH = '/clarion-app/plaid-integration/settings';
 const SENTINEL_SECRET = 'SENTINEL-PLAID-SECRET-137';
@@ -121,5 +127,48 @@ describe('secretContainment — the Plaid secret never stays in the browser', ()
     expect(await screen.findByText(/https/i)).toBeInTheDocument();
     const state = JSON.stringify(store.getState());
     expect(state, 'the RTK store after a failed save').not.toContain(SENTINEL_SECRET);
+  });
+
+  it('the institution and health fields reach the DOM as text only, and nothing beyond the allow-list is rendered', async () => {
+    const TOKEN = 'access-sandbox-SENTINEL-140';
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            status: 'failed',
+            message: 'Plaid reports that <img src=x onerror=alert(1)> is having problems right now. Clarion could not reach Plaid.',
+            // A field the contract does not have: it must never be rendered.
+            access_token: TOKEN,
+            connection_health: {
+              ...fixtures.item().connection_health,
+              problem: 'Clarion could not reach Plaid <script>window.__pwned = 1</script>',
+              secret: TOKEN,
+            },
+            institution: {
+              name: '<b>Bold</b> Bank',
+              website: 'https://www.platypus.example',
+              oauth: true,
+              health: 'degraded',
+              health_checked_at: '2026-12-05T09:00:00Z',
+              problem_reported: true,
+              client_id: TOKEN,
+            },
+          }),
+        ],
+      },
+    });
+
+    renderAtRoute(<Links />, '/clarion-app/plaid-integration/links');
+
+    expect(await screen.findByText("Signs in on <b>Bold</b> Bank's own website")).toBeInTheDocument();
+    const html = document.body.innerHTML;
+    expect(html, 'the DOM carries no token').not.toContain(TOKEN);
+    expect(document.body.querySelector('img'), 'markup in the message is text').toBeNull();
+    expect(document.body.querySelector('script'), 'markup in the problem is text').toBeNull();
+    expect(document.body.querySelector('b'), 'markup in the institution name is text').toBeNull();
+    expect((window as unknown as Record<string, unknown>).__pwned).toBeUndefined();
+    expect(screen.getByText(/Plaid reports that <img src=x onerror=alert\(1\)> is having problems/)).toBeInTheDocument();
   });
 });
