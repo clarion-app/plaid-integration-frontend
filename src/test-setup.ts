@@ -13,3 +13,8 @@ import { vi } from 'vitest';
     vi.advanceTimersByTime(ms);
   },
 };
+
+// A fixed, non-UTC zone for every test: date-times arrive as UTC instants and
+// are shown in the browser's zone, so a run in UTC would hide a missing
+// conversion. Node re-reads TZ when it is assigned.
+process.env.TZ = 'America/Los_Angeles';

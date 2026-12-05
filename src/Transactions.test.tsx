@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLocation } from 'react-router-dom';
 
@@ -306,5 +306,95 @@ describe('Transactions (filters, search and paging)', () => {
     await waitFor(() => expect(transactionCalls().length).toBeGreaterThan(0));
     expect(transactionCalls()[0].params).toEqual(expect.objectContaining({ from: '2026-10-01', q: 'refund' }));
     expect(((await screen.findByLabelText(/^search$/i)) as HTMLInputElement).value).toBe('refund');
+  });
+});
+
+/**
+ * The payment-channel tag and the transaction detail opened from a row
+ * (contracts/frontend.md §List, §Detail; FR-013, FR-014; acceptance 1.1, 1.7).
+ * Opening the detail renders from the row already loaded: no request.
+ */
+describe('Transactions (channel tag and detail)', () => {
+  const detailRows = [
+    fixtures.transaction({
+      id: 'tx-online', name: 'Fixture Online Order', payment_channel: 'online',
+      original_description: 'ONLINE ORDER 7781', location: { ...fixtures.transaction().location, city: 'Seattle' },
+    }),
+    fixtures.transaction({ id: 'tx-store', name: 'Fixture Store Visit', payment_channel: 'in_store', date: '2026-11-30' }),
+    fixtures.transaction({ id: 'tx-other', name: 'Fixture Other Thing', payment_channel: 'other', date: '2026-11-29' }),
+    fixtures.transaction({ id: 'tx-plain', name: 'Fixture Plain Row', payment_channel: null, date: '2026-11-28' }),
+  ];
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    fakeBackend.on('GET', '/transactions', { status: 200, data: fixtures.page(detailRows) });
+  });
+
+  it('tags a row with its channel and leaves a row without one untagged', async () => {
+    renderAtRoute(<Transactions />, PATH);
+
+    const tag = async (name: string, label: string) => within(await rowFor(name)).queryByText(label, { selector: 'span, small, em, strong, b' });
+
+    expect(await tag('Fixture Online Order', 'Online')).not.toBeNull();
+    expect(await tag('Fixture Store Visit', 'In store')).not.toBeNull();
+    expect(await tag('Fixture Other Thing', 'Other')).not.toBeNull();
+    const plain = await rowFor('Fixture Plain Row');
+    for (const label of ['Online', 'In store', 'Other']) {
+      expect(within(plain).queryByText(label, { selector: 'span, small, em, strong, b' })).toBeNull();
+    }
+    expect(plain.textContent).not.toMatch(/in_store/);
+  });
+
+  it('opens the detail of a clicked row, with no further request', async () => {
+    renderAtRoute(<Transactions />, PATH);
+    const row = await rowFor('Fixture Online Order');
+    const before = fakeBackend.requests.length;
+
+    await userEvent.setup().click(row);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fixture Online Order' });
+    expect(dialog.textContent).toContain('ONLINE ORDER 7781');
+    expect(dialog.textContent).toContain('Seattle');
+    expect(fakeBackend.requests.length).toBe(before);
+  });
+
+  it('opens the detail of that row only, and closes it again', async () => {
+    renderAtRoute(<Transactions />, PATH);
+    const user = userEvent.setup();
+
+    await user.click(await rowFor('Fixture Store Visit'));
+    const dialog = await screen.findByRole('dialog', { name: 'Fixture Store Visit' });
+    expect(dialog.textContent).not.toContain('ONLINE ORDER 7781');
+
+    await user.click(within(dialog).getByRole('button', { name: /close/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it.each([
+    ['Enter', '{Enter}'],
+    ['Space', ' '],
+  ])('opens the detail when %s is pressed on the focused row', async (_label, key) => {
+    renderAtRoute(<Transactions />, PATH);
+    const row = await rowFor('Fixture Online Order');
+    const target = (row.querySelector('button, [role="button"]') as HTMLElement | null) ?? row;
+    expect(target.tabIndex, 'the row can take focus').toBeGreaterThanOrEqual(0);
+    const before = fakeBackend.requests.length;
+    const user = userEvent.setup();
+
+    target.focus();
+    expect(target).toHaveFocus();
+    await user.keyboard(key);
+
+    expect(await screen.findByRole('dialog', { name: 'Fixture Online Order' })).toBeInTheDocument();
+    expect(fakeBackend.requests.length).toBe(before);
+  });
+
+  it('gives the activatable control an accessible name that names the transaction', async () => {
+    renderAtRoute(<Transactions />, PATH);
+    const row = await rowFor('Fixture Online Order');
+
+    const control = row.querySelector('button, [role="button"]') as HTMLElement | null;
+    expect(control, 'a button inside the row').not.toBeNull();
+    expect(within(row).getByRole('button', { name: /Fixture Online Order/ })).toBeInTheDocument();
   });
 });

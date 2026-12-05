@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useGetItemsQuery, useGetTransactionsQuery } from './plaidIntegrationApi';
 import { Money } from './components/Money';
-import { humanizeCategory, text } from './components/formatting';
+import { humanize, humanizeCategory, text } from './components/formatting';
+import { TransactionDetail } from './components/TransactionDetail';
+import type { TransactionType } from './types';
 import {
   TransactionFilters,
   type TransactionFilterAccount,
@@ -35,6 +37,7 @@ export function Transactions() {
   const [searchParams, setSearchParams] = useSearchParams();
   const filters = useMemo(() => filtersFrom(searchParams), [searchParams]);
   const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<TransactionType | null>(null);
 
   const { data: items } = useGetItemsQuery(undefined);
   const accounts: TransactionFilterAccount[] = useMemo(
@@ -105,10 +108,18 @@ export function Transactions() {
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.id} data-direction={row.direction}>
+              <tr key={row.id} data-direction={row.direction} style={{ cursor: 'pointer' }} onClick={() => setSelected(row)}>
                 <td style={{ whiteSpace: 'nowrap' }}>{row.date}</td>
                 <td>
-                  {row.name}
+                  <button
+                    type="button"
+                    className="button is-ghost p-0"
+                    style={{ height: 'auto', textDecoration: 'none', whiteSpace: 'normal', textAlign: 'left' }}
+                    aria-label={`Show details of ${row.name}`}
+                  >
+                    {row.name}
+                  </button>
+                  {row.payment_channel && <span className="tag is-light ml-2">{humanize(row.payment_channel)}</span>}
                   {row.pending && <span className="tag is-warning is-light ml-2">pending</span>}
                 </td>
                 <td>{text(row.merchant_name)}</td>
@@ -145,6 +156,7 @@ export function Transactions() {
         </div>
       )}
       </div>
+      {selected && <TransactionDetail transaction={selected} onClose={() => setSelected(null)} />}
     </section>
   );
 }
