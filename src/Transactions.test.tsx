@@ -13,7 +13,7 @@ import { useLocation } from 'react-router-dom';
 vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
 vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
 
-import { fakeBackend, fixtures } from './testing/fakeBackend';
+import { fakeBackend, fixtures, logoId } from './testing/fakeBackend';
 import { renderAtRoute } from './testing/renderWithStore';
 import { Transactions } from './Transactions';
 
@@ -479,5 +479,73 @@ describe('Transactions (channel tag and detail)', () => {
     const control = row.querySelector('button, [role="button"]') as HTMLElement | null;
     expect(control, 'a button inside the row').not.toBeNull();
     expect(within(row).getByRole('button', { name: /Fixture Online Order/ })).toBeInTheDocument();
+  });
+});
+
+describe('Transactions logos (spec 141)', () => {
+  beforeEach(() => {
+    fakeBackend.reset();
+  });
+
+  const withLogos = [
+    fixtures.transaction({ logo_id: logoId(1) }),
+    fixtures.transaction({
+      id: 'tx-uuid-2', name: 'Fixture Maple Cafe', merchant_name: 'Maple Cafe', date: '2026-11-29', pending: true,
+      account_disconnected: true, logo_id: null,
+    }),
+    fixtures.transaction({ id: 'tx-uuid-3', name: 'Fixture Bare', merchant_name: null, date: '2026-11-28', logo_id: logoId(3) }),
+  ];
+
+  const merchantCell = (row: HTMLElement) => within(row).getAllByRole('cell')[2];
+
+  it('puts the stored logo, or the placeholder, first in the right row\'s Merchant cell at 24 px, before the merchant name', async () => {
+    fakeBackend.on('GET', '/transactions', { status: 200, data: fixtures.page(withLogos) });
+
+    renderAtRoute(<Transactions />, PATH);
+
+    const coffee = merchantCell(await rowFor('Fixture Coffee Shop'));
+    const logo = coffee.querySelector('img[data-testid="plaid-logo"]') as HTMLImageElement;
+    expect(logo, 'a stored logo in the Merchant cell').not.toBeNull();
+    expect(logo.getAttribute('src')).toBe(`http://localhost:8000/api/clarion-app/plaid-integration/logos/${logoId(1)}`);
+    expect(logo.getAttribute('width')).toBe('24');
+    expect(logo.getAttribute('height')).toBe('24');
+    expect(coffee.firstElementChild, 'the logo is the first element').toBe(logo);
+    expect(coffee.textContent).toContain('Fixture Roasters');
+
+    const maple = merchantCell(await rowFor('Fixture Maple Cafe'));
+    const placeholder = maple.querySelector('svg[data-testid="plaid-logo-placeholder"]');
+    expect(placeholder, 'the placeholder for a row without a logo').not.toBeNull();
+    expect(placeholder?.getAttribute('width')).toBe('24');
+    expect(maple.firstElementChild).toBe(placeholder);
+    expect(maple.querySelector('img')).toBeNull();
+
+    const bare = merchantCell(await rowFor('Fixture Bare'));
+    expect(bare.querySelector('img[data-testid="plaid-logo"]'), 'a row with no merchant name still shows its logo').not.toBeNull();
+
+    expect(document.querySelectorAll('img[data-testid="plaid-logo"]')).toHaveLength(2);
+  });
+
+  it('leaves row order, text and the pending and disconnected tags as they were without logos', async () => {
+    const textOfRows = () => screen.queryAllByRole('row').slice(1).map((r) => r.textContent);
+
+    fakeBackend.on('GET', '/transactions', {
+      status: 200,
+      data: fixtures.page(withLogos.map((r) => ({ ...r, logo_id: null }))),
+    });
+    const first = renderAtRoute(<Transactions />, PATH);
+    await rowFor('Fixture Maple Cafe');
+    const baseline = textOfRows();
+    first.unmount();
+
+    fakeBackend.reset();
+    fakeBackend.on('GET', '/transactions', { status: 200, data: fixtures.page(withLogos) });
+    renderAtRoute(<Transactions />, PATH);
+    const maple = await rowFor('Fixture Maple Cafe');
+
+    expect(document.querySelectorAll('img[data-testid="plaid-logo"]'), 'premise: the logos are drawn').toHaveLength(2);
+    expect(textOfRows()).toEqual(baseline);
+    expect(maple.textContent).toContain('pending');
+    expect(maple.textContent).toContain('Disconnected');
+    expect(textOfRows().map((t) => (t ?? '').slice(0, 10))).toEqual(['2026-12-01', '2026-11-29', '2026-11-28']);
   });
 });

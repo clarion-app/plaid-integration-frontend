@@ -3,8 +3,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TransactionDetail } from './TransactionDetail';
-import { fixtures } from '../testing/fakeBackend';
+import { fixtures, logoId } from '../testing/fakeBackend';
 import type { TransactionType } from '../types';
+
+vi.mock('../config', async () => (await import('../testing/fakeBackend')).configMock());
 
 /**
  * The transaction detail modal (contracts/frontend.md §Detail, §Link rule;
@@ -259,5 +261,42 @@ describe('TransactionDetail', () => {
 
       expect(onClose).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('TransactionDetail logo (spec 141)', () => {
+  const header = () => screen.getByRole('dialog').querySelector('.modal-card-head') as HTMLElement;
+
+  it('shows the stored logo at 40 px in the header, before the title', () => {
+    show(row({ logo_id: logoId(5) }));
+
+    const logo = header().querySelector('img[data-testid="plaid-logo"]') as HTMLImageElement;
+    expect(logo, 'a logo in the header').not.toBeNull();
+    expect(logo.getAttribute('src')).toBe(`http://localhost:8000/api/clarion-app/plaid-integration/logos/${logoId(5)}`);
+    expect(logo.getAttribute('width')).toBe('40');
+    expect(logo.getAttribute('height')).toBe('40');
+    const title = header().querySelector('.modal-card-title') as HTMLElement;
+    expect(logo.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING, 'the logo comes before the title').toBeTruthy();
+    expect(screen.getByRole('dialog', { name: NAME })).toBeInTheDocument();
+  });
+
+  it('shows the placeholder, same size and place, when there is no logo', () => {
+    show(row({ logo_id: null }));
+
+    const placeholder = header().querySelector('svg[data-testid="plaid-logo-placeholder"]');
+    expect(placeholder, 'the placeholder in the header').not.toBeNull();
+    expect(placeholder?.getAttribute('width')).toBe('40');
+    expect(header().querySelector('img')).toBeNull();
+    const title = header().querySelector('.modal-card-title') as HTMLElement;
+    expect((placeholder as Element).compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the name beside the logo and the rest of the dialog as before', () => {
+    show(fullRow());
+
+    expect(header().textContent).toContain(NAME);
+    expect(dialogText()).toContain('Fixture Pay');
+    expect(dialogText()).toContain('FIXTURE COFFEE #12 SEATTLE WA 4521');
+    expect(header().querySelector('svg[data-testid="plaid-logo-placeholder"]'), 'a row without a logo id shows the placeholder').not.toBeNull();
   });
 });

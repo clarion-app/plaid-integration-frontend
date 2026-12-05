@@ -118,6 +118,11 @@ export function configMock() {
   };
 }
 
+/** A valid logo id (a version 4 UUID) for fixture number `n`, which is 1 to 99. */
+export function logoId(n: number): string {
+  return `8c0f4a2e-1b3d-4c5e-9a7f-${String(n).padStart(12, '0')}`;
+}
+
 /** API fixtures in the shapes contracts/api.md fixes. */
 export const fixtures = {
   unconfigured: { configured: false },
@@ -205,6 +210,7 @@ export const fixtures = {
     counterparties: [],
     pending: false,
     account_disconnected: false,
+    logo_id: null,
     ...overrides,
   }),
   page: (data: unknown[], overrides: Record<string, unknown> = {}) => ({

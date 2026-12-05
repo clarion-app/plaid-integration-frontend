@@ -20,10 +20,11 @@ vi.mock('react-plaid-link', () => ({
 vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
 vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
 
-import { fakeBackend, fixtures } from './testing/fakeBackend';
+import { fakeBackend, fixtures, logoId } from './testing/fakeBackend';
 import { renderAtRoute, TestStore } from './testing/renderWithStore';
 import { PlaidSettings } from './PlaidSettings';
 import { Links } from './Links';
+import { Transactions } from './Transactions';
 
 const PATH = '/clarion-app/plaid-integration/settings';
 const SENTINEL_SECRET = 'SENTINEL-PLAID-SECRET-137';
@@ -170,5 +171,46 @@ describe('secretContainment — the Plaid secret never stays in the browser', ()
     expect(document.body.querySelector('b'), 'markup in the institution name is text').toBeNull();
     expect((window as unknown as Record<string, unknown>).__pwned).toBeUndefined();
     expect(screen.getByText(/Plaid reports that <img src=x onerror=alert\(1\)> is having problems/)).toBeInTheDocument();
+  });
+});
+
+describe('secretContainment — no logo address reaches the browser (spec 141)', () => {
+  const HOSTS = ['plaid-merchant-logos', 'plaid.com'];
+
+  it('no fixture, and no rendered DOM or store, holds a logo_url key or a Plaid logo host, though the response carries them', async () => {
+    const clean = fixtures.page([
+      fixtures.transaction({ logo_id: logoId(31) }),
+      fixtures.transaction({ id: 'tx-uuid-2', name: 'Fixture Second', logo_id: null }),
+    ]);
+    const cleanText = JSON.stringify([clean, fixtures.transaction(), fixtures.item()]);
+    expect(cleanText, 'the fixtures themselves').not.toContain('logo_url');
+    for (const host of HOSTS) expect(cleanText).not.toContain(host);
+
+    // A response with the addresses a misbehaving node might send: the screen
+    // must not draw, store in a visible attribute or follow them.
+    const hostile = fixtures.page([
+      fixtures.transaction({
+        name: 'Leaky Shop',
+        logo_id: logoId(32),
+        logo_url: 'https://plaid-merchant-logos.plaid.com/fixture_coffee_1.png',
+        category_icon_url: 'https://plaid-category-icons.plaid.com/png/food.png',
+        counterparties: [{ name: 'Leaky Pay', type: 'merchant', website: null, entity_id: null, confidence_level: null,
+          logo_url: 'https://plaid-merchant-logos.plaid.com/fixture_pay_1.png' }],
+      }),
+    ]);
+    fakeBackend.on('GET', '/transactions', { status: 200, data: hostile });
+
+    renderAtRoute(<Transactions />, '/clarion-app/plaid-integration/transactions');
+    await waitFor(() => expect(document.body.textContent).toContain('Leaky Shop'));
+    await userEvent.setup().click(screen.getByText('Leaky Shop'));
+    await screen.findByRole('dialog', { name: 'Leaky Shop' });
+
+    expect(document.querySelectorAll('img[data-testid="plaid-logo"]').length, 'premise: the node logo is drawn').toBeGreaterThanOrEqual(1);
+    const html = document.body.innerHTML;
+    expect(html).not.toContain('logo_url');
+    for (const host of HOSTS) expect(html, `the DOM must not hold ${host}`).not.toContain(host);
+    for (const el of Array.from(document.querySelectorAll('img'))) {
+      expect(el.getAttribute('src')).toBe(`http://localhost:8000/api/clarion-app/plaid-integration/logos/${logoId(32)}`);
+    }
   });
 });

@@ -180,6 +180,8 @@ export interface TransactionType {
   counterparties: Counterparty[];
   pending: boolean;
   account_disconnected: boolean;
+  /** A logo stored on this node (a UUID), or null; never an address. */
+  logo_id: string | null;
 }
 
 export interface TransactionPageType {
