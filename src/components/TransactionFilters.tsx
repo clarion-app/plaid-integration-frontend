@@ -74,15 +74,14 @@ export function TransactionFilters({ value, accounts, onChange }: TransactionFil
   };
 
   const id = useId();
-  const input = 'rounded border px-2 py-1';
 
   return (
-    <div className="mb-3 flex flex-wrap items-end gap-3" role="search">
-      <div className="flex flex-col text-sm">
-        <label htmlFor={`${id}-account`}>Account</label>
+    <div className="box is-flex is-flex-wrap-wrap is-align-items-flex-end is-gap-3" role="search">
+      <div className="field mb-0">
+        <label className="label is-small" htmlFor={`${id}-account`}>Account</label>
+        <div className="select is-small">
         <select
           id={`${id}-account`}
-          className={input}
           value={value.account_id ?? ''}
           onChange={(e) => set('account_id', e.target.value)}
         >
@@ -93,40 +92,41 @@ export function TransactionFilters({ value, accounts, onChange }: TransactionFil
             </option>
           ))}
         </select>
+        </div>
       </div>
-      <div className="flex flex-col text-sm">
-        <label htmlFor={`${id}-from`}>From</label>
-        <input id={`${id}-from`} type="date" className={input} value={value.from ?? ''} onChange={(e) => set('from', e.target.value)} />
+      <div className="field mb-0">
+        <label className="label is-small" htmlFor={`${id}-from`}>From</label>
+        <input id={`${id}-from`} type="date" className="input is-small" value={value.from ?? ''} onChange={(e) => set('from', e.target.value)} />
       </div>
-      <div className="flex flex-col text-sm">
-        <label htmlFor={`${id}-to`}>To</label>
-        <input id={`${id}-to`} type="date" className={input} value={value.to ?? ''} onChange={(e) => set('to', e.target.value)} />
+      <div className="field mb-0">
+        <label className="label is-small" htmlFor={`${id}-to`}>To</label>
+        <input id={`${id}-to`} type="date" className="input is-small" value={value.to ?? ''} onChange={(e) => set('to', e.target.value)} />
       </div>
-      <div className="flex flex-col text-sm">
-        <label htmlFor={`${id}-min`}>Min amount</label>
+      <div className="field mb-0">
+        <label className="label is-small" htmlFor={`${id}-min`}>Min amount</label>
         <input
           id={`${id}-min`}
           type="text"
           inputMode="decimal"
-          className={`${input} w-24`}
+          className="input is-small" style={{ width: '7rem' }}
           value={value.min_amount ?? ''}
           onChange={(e) => set('min_amount', e.target.value)}
         />
       </div>
-      <div className="flex flex-col text-sm">
-        <label htmlFor={`${id}-max`}>Max amount</label>
+      <div className="field mb-0">
+        <label className="label is-small" htmlFor={`${id}-max`}>Max amount</label>
         <input
           id={`${id}-max`}
           type="text"
           inputMode="decimal"
-          className={`${input} w-24`}
+          className="input is-small" style={{ width: '7rem' }}
           value={value.max_amount ?? ''}
           onChange={(e) => set('max_amount', e.target.value)}
         />
       </div>
-      <div className="flex flex-col text-sm">
-        <label htmlFor={`${id}-q`}>Search</label>
-        <input id={`${id}-q`} type="search" className={input} value={searchText} onChange={(e) => onSearch(e.target.value)} />
+      <div className="field mb-0">
+        <label className="label is-small" htmlFor={`${id}-q`}>Search</label>
+        <input id={`${id}-q`} type="search" className="input is-small" value={searchText} onChange={(e) => onSearch(e.target.value)} />
       </div>
     </div>
   );

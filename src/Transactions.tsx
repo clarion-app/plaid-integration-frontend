@@ -74,74 +74,78 @@ export function Transactions() {
   const lastPage = meta ? Math.max(1, Math.ceil(meta.total / meta.per_page)) : 1;
 
   return (
-    <div className="p-4">
-      <h1 className="text-2xl font-bold mb-3">Transactions</h1>
+    <section className="section">
+      <div className="container">
+      <h1 className="title">Transactions</h1>
 
       <TransactionFilters value={filters} accounts={accounts} onChange={onFiltersChange} />
 
-      {isLoading && <p>Loading…</p>}
+      {isLoading && <p className="has-text-grey">Loading…</p>}
       {isError && (
-        <p role="alert">
+        <div role="alert" className="notification is-danger is-light">
           {filtered ? 'Transactions could not be loaded. Check the filters.' : 'Transactions could not be loaded.'}
-        </p>
+        </div>
       )}
       {!isLoading && !isFetching && !isError && rows.length === 0 && (
-        <p>{filtered ? 'No transactions match these filters.' : 'No transactions yet.'}</p>
+        <p className="has-text-grey">{filtered ? 'No transactions match these filters.' : 'No transactions yet.'}</p>
       )}
 
       {rows.length > 0 && (
-        <table className="w-full text-sm">
+        <div className="table-container">
+        <table className="table is-fullwidth is-striped is-hoverable is-narrow">
           <thead>
             <tr>
-              <th className="text-left">Date</th>
-              <th className="text-left">Description</th>
-              <th className="text-left">Merchant</th>
-              <th className="text-left">Account</th>
-              <th className="text-left">Category</th>
-              <th className="text-right">Amount</th>
+              <th>Date</th>
+              <th>Description</th>
+              <th>Merchant</th>
+              <th>Account</th>
+              <th>Category</th>
+              <th className="has-text-right">Amount</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} data-direction={row.direction}>
-                <td>{row.date}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{row.date}</td>
                 <td>
                   {row.name}
-                  {row.pending && <span className="ml-2 rounded bg-yellow-100 px-1 text-xs">pending</span>}
+                  {row.pending && <span className="tag is-warning is-light ml-2">pending</span>}
                 </td>
                 <td>{text(row.merchant_name)}</td>
                 <td>
                   {text(row.account_name)}
                   {row.account_disconnected && (
-                    <span className="ml-2 rounded bg-gray-200 px-1 text-xs" title="This link was removed; its transactions were kept">
+                    <span className="tag is-light ml-2" title="This link was removed; its transactions were kept">
                       Disconnected
                     </span>
                   )}
                 </td>
                 <td title={text(row.category_detailed)}>{humanizeCategory(row.category_primary)}</td>
-                <td className={row.direction === 'out' ? 'text-right' : 'text-right text-green-700'}>
+                <td className={row.direction === 'out' ? 'has-text-right' : 'has-text-right has-text-success'} style={{ whiteSpace: 'nowrap' }}>
                   <Money value={row.amount} currency={row.currency_code} direction={row.direction} />
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        </div>
       )}
 
       {meta && lastPage > 1 && (
-        <div className="mt-3 flex items-center gap-3">
-          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+        <div className="is-flex is-align-items-center is-justify-content-space-between mt-3">
+          <button type="button" className="button is-small" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
             Previous
           </button>
-          <span>
+          <span className="is-size-7 has-text-grey">
             Page {meta.page} of {lastPage}
           </span>
-          <button type="button" disabled={page >= lastPage} onClick={() => setPage((p) => p + 1)}>
+          <button type="button" className="button is-small" disabled={page >= lastPage} onClick={() => setPage((p) => p + 1)}>
             Next
           </button>
         </div>
       )}
-    </div>
+      </div>
+    </section>
   );
 }
 

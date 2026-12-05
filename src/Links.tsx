@@ -19,6 +19,15 @@ const SETTINGS_PATH = '/clarion-app/plaid-integration/settings';
 /** A link removed with its data kept, and its accounts (FR-026). */
 const DISCONNECTED_LABEL = 'Disconnected — no longer updated';
 
+const STATUS_TAGS: Record<ItemStatus, string> = {
+  active: 'is-success',
+  syncing_history: 'is-info',
+  failed: 'is-danger',
+  needs_attention: 'is-warning',
+  removing: 'is-light',
+  disconnected: 'is-light',
+};
+
 const STATUS_LABELS: Record<ItemStatus, string> = {
   active: 'Active',
   syncing_history: 'Downloading history',
@@ -34,18 +43,18 @@ const REVOKE_UNCONFIRMED_NOTICE =
 
 function AccountRow({ account }: { account: AccountType }) {
   return (
-    <li className="flex flex-wrap gap-x-4 py-1 text-sm">
-      <span className="font-medium">{account.name}</span>
-      {account.mask && <span className="text-gray-600">••{account.mask}</span>}
-      <span className="text-gray-600">{account.subtype ?? account.type}</span>
-      <span>
+    <li className="is-flex is-flex-wrap-wrap is-align-items-baseline is-column-gap-4 py-2" style={{ borderTop: '1px solid var(--bulma-border-weak)' }}>
+      <span className="has-text-weight-semibold">{account.name}</span>
+      {account.mask && <span className="has-text-grey">••{account.mask}</span>}
+      <span className="has-text-grey is-size-7">{account.subtype ?? account.type}</span>
+      <span className="is-size-7">
         Current: <Money value={account.current_balance} currency={account.currency_code} />
       </span>
-      <span>
+      <span className="is-size-7">
         Available: <Money value={account.available_balance} currency={account.currency_code} />
       </span>
-      {account.closed && <span className="text-gray-600">Closed or no longer shared</span>}
-      {account.disconnected && <span className="text-gray-600">{DISCONNECTED_LABEL}</span>}
+      {account.closed && <span className="tag is-light">Closed or no longer shared</span>}
+      {account.disconnected && <span className="tag is-light">{DISCONNECTED_LABEL}</span>}
     </li>
   );
 }
@@ -74,15 +83,15 @@ function RefreshControl({ item }: { item: ItemType }) {
   };
 
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 text-sm">
+    <div className="is-flex is-align-items-center is-gap-2">
       {item.syncing ? (
-        <span role="status">Downloading…</span>
+        <span role="status" className="tag is-info is-light is-medium">Downloading…</span>
       ) : (
-        <button type="button" className="rounded border px-2 py-1" onClick={onRefresh} disabled={isLoading}>
+        <button type="button" className={`button is-small is-link is-light${isLoading ? ' is-loading' : ''}`} onClick={onRefresh} disabled={isLoading}>
           Refresh now
         </button>
       )}
-      {notice && <span>{notice}</span>}
+      {notice && <span className="is-size-7 has-text-grey">{notice}</span>}
     </div>
   );
 }
@@ -130,7 +139,7 @@ function UpdateModeControls({ item }: { item: ItemType }) {
   if (item.status === 'needs_attention') {
     if (item.attention_reason === 'keys_changed') {
       control = (
-        <span>
+        <span className="is-size-7">
           Restore the original keys in <Link to={SETTINGS_PATH}>Plaid settings</Link>, or remove this link.
         </span>
       );
@@ -140,7 +149,7 @@ function UpdateModeControls({ item }: { item: ItemType }) {
           label="Repair"
           mode="repair"
           itemId={item.id}
-          className="rounded border px-2 py-1"
+          className="button is-small is-warning"
           onSuccess={onRepaired}
           onExit={onExit}
           onTokenError={onTokenError}
@@ -153,7 +162,7 @@ function UpdateModeControls({ item }: { item: ItemType }) {
         label="Update accounts"
         mode="accounts"
         itemId={item.id}
-        className="rounded border px-2 py-1"
+        className="button is-small is-light"
         onSuccess={onAccountsUpdated}
         onExit={onExit}
         onTokenError={onTokenError}
@@ -166,9 +175,9 @@ function UpdateModeControls({ item }: { item: ItemType }) {
   }
 
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 text-sm">
+    <div className="is-flex is-align-items-center is-gap-2">
       {control}
-      {notice && <span>{notice}</span>}
+      {notice && <span className="is-size-7 has-text-grey">{notice}</span>}
     </div>
   );
 }
@@ -186,11 +195,11 @@ function RemoveControl({ item }: { item: ItemType }) {
   }
 
   return (
-    <div className="mt-2 text-sm">
+    <div style={open ? { flexBasis: '100%' } : undefined}>
       {open ? (
         <RemoveLinkDialog item={item} onClose={() => setOpen(false)} />
       ) : (
-        <button type="button" className="rounded border px-2 py-1" onClick={() => setOpen(true)}>
+        <button type="button" className="button is-small is-danger is-outlined" onClick={() => setOpen(true)}>
           Remove link
         </button>
       )}
@@ -200,21 +209,23 @@ function RemoveControl({ item }: { item: ItemType }) {
 
 function ItemCard({ item }: { item: ItemType }) {
   return (
-    <li className="rounded border p-3" data-testid={`item-${item.id}`}>
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <h2 className="text-lg font-semibold">{item.institution_name}</h2>
-        <span className="text-sm">{STATUS_LABELS[item.status] ?? item.status}</span>
-        <span className="text-sm text-gray-600">Last updated: {formatTimestamp(item.last_success_at)}</span>
+    <li className="box" data-testid={`item-${item.id}`}>
+      <div className="is-flex is-flex-wrap-wrap is-align-items-center is-column-gap-3">
+        <h2 className="title is-5 mb-0">{item.institution_name}</h2>
+        <span className={`tag ${STATUS_TAGS[item.status] ?? 'is-light'}`}>{STATUS_LABELS[item.status] ?? item.status}</span>
+        <span className="is-size-7 has-text-grey">Last updated: {formatTimestamp(item.last_success_at)}</span>
       </div>
-      {item.message && <p className="text-sm text-red-700">{item.message}</p>}
+      {item.message && <div className="notification is-danger is-light py-2 px-3 mt-3 mb-0 is-size-7">{item.message}</div>}
       {item.no_transactions_reported && (
-        <p className="text-sm text-gray-600">No transactions were reported for these accounts.</p>
+        <p className="is-size-7 has-text-grey mt-2">No transactions were reported for these accounts.</p>
       )}
-      {item.revoke_unconfirmed && <p className="text-sm text-red-700">{REVOKE_UNCONFIRMED_NOTICE}</p>}
-      <RefreshControl item={item} />
-      <UpdateModeControls item={item} />
-      <RemoveControl item={item} />
-      <ul className="mt-2">
+      {item.revoke_unconfirmed && <div className="notification is-warning is-light py-2 px-3 mt-3 mb-0 is-size-7">{REVOKE_UNCONFIRMED_NOTICE}</div>}
+      <div className="is-flex is-flex-wrap-wrap is-align-items-center is-gap-2 mt-3">
+        <RefreshControl item={item} />
+        <UpdateModeControls item={item} />
+        <RemoveControl item={item} />
+      </div>
+      <ul className="mt-3">
         {item.accounts.map((account) => (
           <AccountRow key={account.id} account={account} />
         ))}
@@ -265,41 +276,42 @@ export function Links() {
   const configured = credentials?.configured === true;
 
   return (
-    <div className="p-4">
-      <h1 className="text-2xl font-bold mb-3">Linked accounts</h1>
-
-      {!loadingKeys && !configured && (
-        <p className="mb-3">
-          Enter your Plaid keys in <Link to={SETTINGS_PATH}>Plaid settings</Link> before linking an institution.
-        </p>
-      )}
-
-      {configured && (
-        <div className="mb-3">
+    <section className="section">
+      <div className="container">
+      <div className="is-flex is-flex-wrap-wrap is-align-items-center is-justify-content-space-between is-gap-2 mb-5">
+        <h1 className="title mb-0">Linked accounts</h1>
+        {configured && (
           <LinkButton
             onSuccess={onSuccess}
             onExit={onExit}
             onTokenError={() => setNotice('Plaid could not be reached. Please try again in a few minutes.')}
           />
+        )}
+      </div>
+
+      {!loadingKeys && !configured && (
+        <div className="notification is-info is-light">
+          Enter your Plaid keys in <Link to={SETTINGS_PATH}>Plaid settings</Link> before linking an institution.
         </div>
       )}
 
       {notice && (
-        <p role="status" className="mb-3 text-sm">
+        <div role="status" className="notification is-light">
           {notice}
-        </p>
+        </div>
       )}
 
       {items.length === 0 ? (
-        <p className="text-gray-600">No institutions are linked yet.</p>
+        <p className="has-text-grey">No institutions are linked yet.</p>
       ) : (
-        <ul className="space-y-3">
+        <ul>
           {items.map((item) => (
             <ItemCard key={item.id} item={item} />
           ))}
         </ul>
       )}
-    </div>
+      </div>
+    </section>
   );
 }
 

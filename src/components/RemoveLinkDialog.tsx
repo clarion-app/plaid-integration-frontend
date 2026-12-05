@@ -38,17 +38,17 @@ export function RemoveLinkDialog({ item, onClose }: RemoveLinkDialogProps) {
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="mt-2 rounded border bg-white p-3 shadow">
-      <h3 id={titleId} className="font-semibold">
+    <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="box mt-2 mb-0" style={{ maxWidth: '36rem' }}>
+      <h3 id={titleId} className="title is-6 mb-2">
         Remove {item.institution_name}
       </h3>
-      <p className="text-sm">
+      <p className="is-size-7 mb-3">
         Clarion will stop downloading from this institution and ask Plaid to revoke its access. What should happen to
         the transactions already downloaded?
       </p>
-      <fieldset className="mt-2 text-sm">
-        <legend className="sr-only">Downloaded transactions</legend>
-        <label className="block">
+      <fieldset className="field">
+        <legend className="is-sr-only">Downloaded transactions</legend>
+        <label className="radio is-block mb-1">
           <input
             type="radio"
             name={groupName}
@@ -58,7 +58,7 @@ export function RemoveLinkDialog({ item, onClose }: RemoveLinkDialogProps) {
           />{' '}
           Keep downloaded transactions
         </label>
-        <label className="block">
+        <label className="radio is-block mb-1">
           <input
             type="radio"
             name={groupName}
@@ -69,17 +69,17 @@ export function RemoveLinkDialog({ item, onClose }: RemoveLinkDialogProps) {
           Delete them
         </label>
       </fieldset>
-      {failed && <p className="mt-2 text-sm text-red-700">The link could not be removed. Please try again.</p>}
-      <div className="mt-3 flex gap-2">
+      {failed && <p className="help is-danger mb-2">The link could not be removed. Please try again.</p>}
+      <div className="buttons mt-3">
         <button
           type="button"
-          className="rounded border px-2 py-1"
+          className={`button is-small is-danger${isLoading ? ' is-loading' : ''}`}
           onClick={onRemove}
           disabled={choice === null || isLoading}
         >
           Remove
         </button>
-        <button type="button" className="rounded border px-2 py-1" onClick={onClose}>
+        <button type="button" className="button is-small" onClick={onClose}>
           Cancel
         </button>
       </div>

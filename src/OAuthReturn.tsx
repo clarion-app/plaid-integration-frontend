@@ -60,15 +60,19 @@ export function OAuthReturn() {
   }, [token, ready, open]);
 
   return (
-    <div className="p-4">
-      <h1 className="text-2xl font-bold mb-3">Returning from your bank</h1>
-      {!token && <p>Nothing to resume. Start linking from the linked accounts page.</p>}
-      {token && !outcome && <p>Finishing…</p>}
-      {outcome && <p role="status">{outcome}</p>}
-      <p className="mt-3">
-        <Link to={LINKS_PATH}>Back to linked accounts</Link>
-      </p>
-    </div>
+    <section className="section">
+      <div className="container" style={{ maxWidth: '40rem' }}>
+        <h1 className="title">Returning from your bank</h1>
+        <div className="box">
+          {!token && <p>Nothing to resume. Start linking from the linked accounts page.</p>}
+          {token && !outcome && <p className="has-text-grey">Finishing…</p>}
+          {outcome && <p role="status">{outcome}</p>}
+          <p className="mt-4">
+            <Link to={LINKS_PATH} className="button is-light">Back to linked accounts</Link>
+          </p>
+        </div>
+      </div>
+    </section>
   );
 }
 

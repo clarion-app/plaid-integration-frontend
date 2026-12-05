@@ -58,7 +58,7 @@ export function LinkButton({
   label = 'Link an institution',
   mode = 'link',
   itemId,
-  className = 'rounded bg-blue-600 px-3 py-1 text-white',
+  className = 'button is-primary',
   onSuccess,
   onExit,
   onTokenError,
