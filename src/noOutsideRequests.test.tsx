@@ -7,9 +7,13 @@ import userEvent from '@testing-library/user-event';
  * SC-001, FR-003 (spec 141): the browser contacts only the node. For the
  * transactions screen and a transaction's detail, built from fixtures that
  * carry logo ids and counterparties, every address the DOM can make the
- * browser load starts with backend.url, and so does every fetch. (The links
- * screen joins this file in T082.)
+ * browser load starts with backend.url, and so does every fetch. The links screen is covered too.
  */
+
+vi.mock('react-plaid-link', () => ({
+  usePlaidLink: () => ({ open: () => {}, ready: false, error: null, exit: () => {}, submit: () => {} }),
+  PlaidLink: () => null,
+}));
 
 vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
 vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
@@ -17,6 +21,7 @@ vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeB
 import { fakeBackend, fixtures, logoId } from './testing/fakeBackend';
 import { renderAtRoute } from './testing/renderWithStore';
 import { Transactions } from './Transactions';
+import { Links } from './Links';
 
 const PATH = '/clarion-app/plaid-integration/transactions';
 const NODE = 'http://localhost:8000';
@@ -131,5 +136,30 @@ describe('noOutsideRequests — nothing but the node is contacted', () => {
     expect(document.querySelector('img'), 'no image for a logo_id that is an address').toBeNull();
     expect(document.querySelector('svg[data-testid="plaid-logo-placeholder"]'), 'the placeholder instead').not.toBeNull();
     assertOnlyTheNode();
+  });
+
+  it('the links screen: the institution logos load only from the node, and an address in logo_id is never loaded', async () => {
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({ institution_name: 'Logo Bank', institution: fixtures.institution({ logo_id: logoId(61) }) }),
+          fixtures.item({
+            id: 'item-uuid-2', institution_name: 'Hostile Bank',
+            institution: fixtures.institution({ logo_id: 'https://plaid-merchant-logos.plaid.com/ins_1.png', logo_url: 'https://plaid.com/ins_1.png' }),
+          }),
+          fixtures.item({ id: 'item-uuid-3', institution_name: 'Plain Bank', institution: null }),
+        ],
+      },
+    });
+
+    renderAtRoute(<Links />, '/clarion-app/plaid-integration/links');
+
+    await waitFor(() => expect(document.body.textContent).toContain('Hostile Bank'));
+    expect(document.querySelectorAll('img').length, 'premise: the one real logo is drawn').toBe(1);
+    expect(document.querySelectorAll('svg[data-testid="plaid-logo-placeholder"]').length, 'the others get the placeholder').toBe(2);
+    assertOnlyTheNode();
+    for (const url of fetched) expect(url.startsWith(NODE), `fetch ${url}`).toBe(true);
   });
 });

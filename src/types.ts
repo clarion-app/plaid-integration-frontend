@@ -90,6 +90,8 @@ export interface InstitutionType {
   health: InstitutionHealth | null;
   health_checked_at: string | null;
   problem_reported: boolean;
+  /** A logo stored on this node (a UUID), or null; never an address. */
+  logo_id: string | null;
 }
 
 export interface ItemType {

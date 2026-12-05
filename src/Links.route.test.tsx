@@ -18,9 +18,16 @@ vi.mock('react-plaid-link', () => ({
 vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
 vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
 
-import { fakeBackend, fixtures } from './testing/fakeBackend';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { fakeBackend, fixtures, logoId } from './testing/fakeBackend';
 import { renderAtRoute } from './testing/renderWithStore';
 import { Links } from './Links';
+
+const exportsOfIndex: Record<string, unknown> = await import('./index');
+const pkg = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf-8'));
+const routes: Array<{ path: string; element: string }> = pkg.customFields?.clarion?.routes ?? [];
 
 const PATH = '/clarion-app/plaid-integration/links';
 
@@ -162,5 +169,37 @@ describe('Links via its declared route', () => {
     );
     expect(screen.getByText('Plaid reports problems at this institution')).toBeInTheDocument();
     expect(document.body.querySelector('a[href="https://www.routed.example"]')).not.toBeNull();
+  });
+});
+
+describe('Links logos through the manifest route (spec 141)', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  it('renders the route the manifest declares, and every institution logo points at this node\'s logos route', async () => {
+    const route = routes.find((r) => r.path === PATH);
+    expect(route, 'the manifest declares the links route').toBeDefined();
+    const name = (route as { element: string }).element.match(/^<\s*([A-Za-z0-9_]+)\s*\/>$/)?.[1] ?? '';
+    const Component = exportsOfIndex[name] as React.ComponentType;
+    expect(Component, `index.ts exports ${name}`).toBeTypeOf('function');
+
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({ institution_name: 'Routed Logo Bank', institution: fixtures.institution({ logo_id: logoId(41) }) }),
+          fixtures.item({ id: 'item-uuid-2', institution_name: 'Routed Plain Bank', institution: null }),
+        ],
+      },
+    });
+
+    renderAtRoute(<Component />, (route as { path: string }).path);
+
+    expect(await screen.findByText('Routed Logo Bank')).toBeInTheDocument();
+    const images = Array.from(document.querySelectorAll('img[data-testid="plaid-logo"]'));
+    expect(images, 'one logo for the link that has an id').toHaveLength(1);
+    expect(images[0].getAttribute('src')).toMatch(/^http:\/\/localhost:8000\/api\/clarion-app\/plaid-integration\/logos\/[0-9a-f-]{36}$/);
+    expect(document.querySelectorAll('svg[data-testid="plaid-logo-placeholder"]')).toHaveLength(1);
+    expect(fakeBackend.requests.every((r) => !r.path.includes('logos')), 'the slice never requests a logo').toBe(true);
   });
 });

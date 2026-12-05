@@ -177,6 +177,16 @@ export const fixtures = {
     accounts: [fixtures.account()],
     ...overrides,
   }),
+  institution: (overrides: Record<string, unknown> = {}) => ({
+    name: 'Platypus Bank Inc',
+    website: 'https://www.platypus.example',
+    oauth: false,
+    health: 'healthy',
+    health_checked_at: '2026-12-05T09:00:00Z',
+    problem_reported: false,
+    logo_id: null,
+    ...overrides,
+  }),
   transaction: (overrides: Record<string, unknown> = {}) => ({
     id: 'tx-uuid-1',
     account_id: 'acc-uuid-1',

@@ -13,7 +13,7 @@ import { waitFor } from '@testing-library/react';
 vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
 vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
 
-import { fakeBackend, fixtures, registeredChannelHandlers } from './testing/fakeBackend';
+import { fakeBackend, fixtures, logoId, registeredChannelHandlers } from './testing/fakeBackend';
 import { createTestStore } from './testing/renderWithStore';
 import { plaidIntegrationApi } from './plaidIntegrationApi';
 import './plaidRealtime';
@@ -133,5 +133,21 @@ describe('plaidRealtime', () => {
     expect(cached.connection_health).toEqual(changed);
     expect(cached.accounts, 'the accounts the payload does not carry are kept').toHaveLength(1);
     expect(fakeBackend.calls('GET', '/items'), 'no refetch for a health change').toHaveLength(1);
+  });
+
+  it('replaces the cached item\'s institution with the broadcast one, including its logo_id', async () => {
+    const handler = handlerFor(EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithCachedItems([fixtures.item({ institution: fixtures.institution({ logo_id: null }) })]);
+    expect(cachedItems(store)[0].institution.logo_id).toBeNull();
+
+    const served = logoId(51);
+    const { accounts: _omitted, ...payload } = fixtures.item({ institution: fixtures.institution({ logo_id: served }) });
+    handler!.handler(payload, store.dispatch);
+
+    const [cached] = cachedItems(store);
+    expect(cached.institution.logo_id, 'the logo the check just kept').toBe(served);
+    expect(cached.accounts, 'the accounts the payload does not carry are kept').toHaveLength(1);
+    expect(fakeBackend.calls('GET', '/items'), 'no refetch for a logo').toHaveLength(1);
   });
 });

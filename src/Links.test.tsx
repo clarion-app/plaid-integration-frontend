@@ -43,7 +43,7 @@ vi.mock('react-plaid-link', () => ({
 vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
 vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
 
-import { fakeBackend, fixtures } from './testing/fakeBackend';
+import { fakeBackend, fixtures, logoId } from './testing/fakeBackend';
 import { renderAtRoute } from './testing/renderWithStore';
 import { Links } from './Links';
 
@@ -1138,5 +1138,86 @@ describe('Links', () => {
       expect(await screen.findByText(OUTAGE)).toBeInTheDocument();
       expect(card().getByText(PROBLEM_TAG)).toBeInTheDocument();
     });
+  });
+});
+
+describe('Links institution logo (spec 141, FC §Placement)', () => {
+  const ITEM_ID = 'item-uuid-1';
+  const NODE_LOGOS = 'http://localhost:8000/api/clarion-app/plaid-integration/logos/';
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    plaidLink.config = null;
+    plaidLink.configs.clear();
+    plaidLink.opened = [];
+    plaidLink.contextAtOpen = [];
+  });
+
+  const card = () => screen.getByTestId(`item-${ITEM_ID}`);
+  const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it('shows the stored institution logo at 40 px before the link\'s name, from this node only', async () => {
+    withKeys([fixtures.item({ institution: fixtures.institution({ logo_id: logoId(31) }) })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const heading = await within(await screen.findByTestId(`item-${ITEM_ID}`)).findByRole('heading', { level: 2 });
+    const logo = card().querySelector('img[data-testid="plaid-logo"]');
+    expect(logo, 'the institution logo is drawn').not.toBeNull();
+    expect(logo!.getAttribute('src')).toBe(NODE_LOGOS + logoId(31));
+    expect(logo!.getAttribute('width')).toBe('40');
+    expect(logo!.getAttribute('height')).toBe('40');
+    expect(before(logo!, heading), 'before the h2').toBe(true);
+    expect(heading).toHaveTextContent('First Platypus Bank');
+  });
+
+  it('shows the placeholder at 40 px before the name for a link with no institution row or no logo', async () => {
+    withKeys([
+      fixtures.item({ institution: null }),
+      fixtures.item({ id: 'item-uuid-2', institution_name: 'Second Platypus Bank', institution: fixtures.institution({ logo_id: null }) }),
+    ]);
+
+    renderAtRoute(<Links />, PATH);
+
+    for (const id of ['item-uuid-1', 'item-uuid-2']) {
+      const element = await screen.findByTestId(`item-${id}`);
+      const placeholder = element.querySelector('svg[data-testid="plaid-logo-placeholder"]');
+      expect(placeholder, `${id} has the placeholder`).not.toBeNull();
+      expect(placeholder!.getAttribute('width')).toBe('40');
+      expect(before(placeholder!, element.querySelector('h2')!), 'before the h2').toBe(true);
+      expect(element.querySelector('img'), `${id} has no image`).toBeNull();
+    }
+  });
+
+  it('a link needing attention still shows its status, message and Repair beside the logo', async () => {
+    const MESSAGE = 'Your institution needs you to sign in again to keep downloading.';
+    withKeys([fixtures.item({
+      status: 'needs_attention', attention_reason: 'ITEM_LOGIN_REQUIRED', message: MESSAGE,
+      institution: fixtures.institution({ logo_id: logoId(32) }),
+    })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    expect(await screen.findByText(MESSAGE)).toBeInTheDocument();
+    const inside = within(card());
+    expect(card().querySelector('img[data-testid="plaid-logo"]'), 'premise: the logo is drawn').not.toBeNull();
+    expect(inside.getByText('Needs attention')).toBeInTheDocument();
+    expect(inside.getByRole('button', { name: /^repair$/i })).toBeInTheDocument();
+  });
+
+  it('a link whose access is expiring still shows its warning and Repair beside the logo', async () => {
+    withKeys([fixtures.item({
+      connection_health: {
+        ...fixtures.item().connection_health,
+        consent_expires_at: '2026-12-10T12:00:00Z', consent_state: 'expiring_soon', consent_warning: true, checked_at: '2026-12-05T09:00:00Z',
+      },
+      institution: fixtures.institution({ logo_id: logoId(33) }),
+    })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    expect(await screen.findByText(/Access to First Platypus Bank expires on .*Use Repair to renew it before downloads stop/)).toBeInTheDocument();
+    expect(card().querySelector('img[data-testid="plaid-logo"]'), 'premise: the logo is drawn').not.toBeNull();
+    expect(within(card()).getByRole('button', { name: /^repair$/i })).toBeInTheDocument();
   });
 });
