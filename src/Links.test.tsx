@@ -1349,7 +1349,11 @@ describe('Links fetch from the bank (spec 142, FC §Links, FR-005, FR-006)', () 
       await screen.findByText('Fetching from the bank…');
       expect(fakeBackend.calls('GET', '/items')).toHaveLength(1);
 
-      await act(async () => { vi.advanceTimersByTime(60_900); });
+      // The clock advances with real time (shouldAdvanceTime), so the 900 ms
+      // margin is taken from the clock's own reading, not from the instant
+      // the test set: contracts/frontend.md §Timer says "that instant plus 1 s".
+      const fireAt = Date.parse(SOON) + 1000;
+      await act(async () => { vi.advanceTimersByTime(fireAt - Date.now() - 100); });
       expect(fakeBackend.calls('GET', '/items'), 'not before the instant plus one second').toHaveLength(1);
 
       await act(async () => { vi.advanceTimersByTime(200); });

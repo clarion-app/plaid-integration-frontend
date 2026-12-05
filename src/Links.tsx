@@ -1,8 +1,11 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useDispatch } from 'react-redux';
 import { Link } from 'react-router-dom';
 import type { PlaidLinkOnExit, PlaidLinkOnSuccess } from 'react-plaid-link';
 import {
+  plaidIntegrationApi,
   useCreateItemMutation,
+  useFetchFromBankMutation,
   useGetCredentialsQuery,
   useGetItemsQuery,
   useMarkRepairedMutation,
@@ -13,7 +16,7 @@ import { Logo } from './components/Logo';
 import { Money } from './components/Money';
 import { RemoveLinkDialog } from './components/RemoveLinkDialog';
 import { formatTimestamp, safeWebsiteHref } from './components/formatting';
-import type { AccountType, ItemStatus, ItemType, UpdateMode } from './types';
+import type { AccountType, BankFetchType, ItemStatus, ItemType, OnDemandRefusalBody, UpdateMode } from './types';
 
 const SETTINGS_PATH = '/clarion-app/plaid-integration/settings';
 
@@ -101,6 +104,121 @@ function RefreshControl({ item }: { item: ItemType }) {
         </button>
       )}
       {notice && <span className="is-size-7 has-text-grey">{notice}</span>}
+    </div>
+  );
+}
+
+/** Plaid's refusal sentences are shown for these reasons; not_syncable repeats the link's own status message. */
+const SHOWN_REFUSALS: Array<BankFetchType['reason']> = ['other_node', 'history_downloading', 'unavailable', 'too_soon'];
+
+const MAX_TIMER_MS = 2_147_483_647;
+
+const FETCH_ENDED_OUTCOMES: Record<string, string> = {
+  found: 'new transactions found',
+  nothing_new: 'the bank had nothing new',
+  no_result: 'no confirmed result',
+};
+
+/**
+ * A bounded "in progress" display (contracts/frontend.md §Timer): one refetch
+ * of the links one second after the server's in_progress_until, so a lost
+ * worker never leaves "in progress" showing. Cleared on unmount and whenever
+ * the state or the bound changes.
+ */
+function useInProgressRefetch(state: BankFetchType['state'], until: string | null) {
+  const dispatch = useDispatch();
+
+  useEffect(() => {
+    if (state !== 'in_progress' || !until) return undefined;
+    const at = Date.parse(until);
+    if (Number.isNaN(at)) return undefined;
+
+    // A timer longer than 2^31 - 1 ms would fire at once.
+    const delay = Math.min(MAX_TIMER_MS, Math.max(0, at + 1000 - Date.now()));
+    const timer = setTimeout(() => {
+      dispatch(plaidIntegrationApi.util.invalidateTags(['Items']));
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [dispatch, state, until]);
+}
+
+function askAgain(retryAt: string | null | undefined): string | null {
+  return retryAt ? `You can ask again at ${formatTimestamp(retryAt)}.` : null;
+}
+
+/**
+ * "Fetch from bank": one billed Plaid call per request, then Clarion
+ * downloads the result by itself. Everything shown comes from the server's
+ * bank_fetch object; a 409 shows only its message and time.
+ */
+function BankFetchControl({ item }: { item: ItemType }) {
+  const [fetchFromBank, { isLoading }] = useFetchFromBankMutation();
+  const [refusal, setRefusal] = useState<OnDemandRefusalBody | null>(null);
+  const [failed, setFailed] = useState(false);
+  const fetchState = item.bank_fetch;
+  useInProgressRefetch(fetchState?.state ?? 'idle', fetchState?.in_progress_until ?? null);
+
+  if (!fetchState || item.status === 'removing' || item.status === 'disconnected') {
+    return null;
+  }
+
+  const onFetch = async () => {
+    setRefusal(null);
+    setFailed(false);
+    try {
+      await fetchFromBank(item.id).unwrap();
+    } catch (error) {
+      const data = (error as { data?: Partial<OnDemandRefusalBody> } | undefined)?.data;
+      if (data && typeof data.error === 'string') {
+        setRefusal({ error: data.error, message: data.message ?? null, retry_at: data.retry_at ?? null });
+      } else {
+        setFailed(true);
+      }
+    }
+  };
+
+  const inProgress = fetchState.state === 'in_progress';
+  const ended = fetchState.state === 'ended' && fetchState.outcome !== null;
+  const endedText = ended
+    ? (FETCH_ENDED_OUTCOMES[fetchState.outcome as string] ?? fetchState.message ?? '')
+    : '';
+  // A failed end keeps its own sentence even while "too soon" also applies.
+  const refusalShown = !fetchState.offered && !inProgress && SHOWN_REFUSALS.includes(fetchState.reason);
+  const refusalMessage = refusalShown && fetchState.message !== endedText ? fetchState.message : null;
+
+  return (
+    <div className="is-flex is-flex-wrap-wrap is-align-items-center is-gap-2">
+      {inProgress && (
+        <span role="status" className="tag is-primary is-light is-medium">Fetching from the bank…</span>
+      )}
+      {fetchState.offered && !inProgress && item.status !== 'needs_attention' && (
+        <button
+          type="button"
+          className={`button is-small is-link is-light${isLoading ? ' is-loading' : ''}`}
+          title="Plaid bills this per request"
+          onClick={onFetch}
+          disabled={isLoading}
+        >
+          Fetch from bank
+        </button>
+      )}
+      {ended && !inProgress && (
+        <span className="is-size-7 has-text-grey">
+          Fetch from the bank ended {formatTimestamp(fetchState.ended_at)}: {endedText}
+        </span>
+      )}
+      {refusalShown && (
+        <span className="is-size-7 has-text-grey">
+          {refusalMessage} {askAgain(fetchState.retry_at)}
+        </span>
+      )}
+      {refusal && (
+        <span className="is-size-7 has-text-grey">
+          {refusal.message} {askAgain(refusal.retry_at)}
+        </span>
+      )}
+      {failed && <span className="is-size-7 has-text-grey">The fetch from the bank could not be started. Please try again.</span>}
     </div>
   );
 }
@@ -340,6 +458,7 @@ function ItemCard({ item }: { item: ItemType }) {
       {item.revoke_unconfirmed && <div className="notification is-warning is-light py-2 px-3 mt-3 mb-0 is-size-7">{REVOKE_UNCONFIRMED_NOTICE}</div>}
       <div className="is-flex is-flex-wrap-wrap is-align-items-center is-gap-2 mt-3">
         <RefreshControl item={item} />
+        <BankFetchControl item={item} />
         <UpdateModeControls item={item} />
         <RemoveControl item={item} />
       </div>

@@ -94,6 +94,37 @@ export interface InstitutionType {
   logo_id: string | null;
 }
 
+/** "Fetch from bank" and real-time balance share these shapes (contracts/api.md §Resource additions). */
+export type OnDemandState = 'idle' | 'in_progress' | 'ended';
+export type OnDemandRefusal =
+  | 'not_syncable'
+  | 'other_node'
+  | 'history_downloading'
+  | 'unavailable'
+  | 'in_progress'
+  | 'too_soon'
+  | 'account_unavailable'
+  | 'account_not_ready';
+
+export interface BankFetchType {
+  offered: boolean;
+  reason: OnDemandRefusal | null;
+  state: OnDemandState;
+  requested_at: string | null;
+  in_progress_until: string | null;
+  ended_at: string | null;
+  outcome: 'found' | 'nothing_new' | 'no_result' | 'stopped' | 'unavailable' | 'failed' | 'link_error' | null;
+  message: string | null;
+  retry_at: string | null;
+}
+
+/** The 409 body of an on-demand action. */
+export interface OnDemandRefusalBody {
+  error: OnDemandRefusal;
+  message: string | null;
+  retry_at?: string | null;
+}
+
 export interface ItemType {
   id: string;
   institution_name: string;
@@ -107,6 +138,7 @@ export interface ItemType {
   last_attempt_at: string | null;
   connection_health: ConnectionHealthType;
   institution: InstitutionType | null;
+  bank_fetch: BankFetchType;
   accounts: AccountType[];
 }
 

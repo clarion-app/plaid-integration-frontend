@@ -64,6 +64,30 @@ export const plaidIntegrationApi = createApi({
       invalidatesTags: ['Items'],
     }),
 
+    /**
+     * POST /items/{id}/bank-fetch (202 or 200 {data: Item}; 409 {error,
+     * message, retry_at?}). The returned Item is written into the cached
+     * getItems list, so the fetch shows at once; nothing is invalidated, and
+     * a second open screen follows the PlaidItemStatusChanged broadcast.
+     */
+    fetchFromBank: build.mutation<ItemType, string>({
+      query: (id) => ({ url: `/items/${encodeURIComponent(id)}/bank-fetch`, method: 'POST' }),
+      transformResponse: (response: { data: ItemType }) => response.data,
+      async onQueryStarted(_id, { dispatch, queryFulfilled }) {
+        try {
+          const { data: item } = await queryFulfilled;
+          dispatch(
+            plaidIntegrationApi.util.updateQueryData('getItems', undefined, (draft) => {
+              const index = draft.findIndex((cached) => cached.id === item.id);
+              if (index >= 0) draft[index] = item;
+            }),
+          );
+        } catch {
+          // A refusal or a failure changes nothing in the list; the caller shows it.
+        }
+      },
+    }),
+
     markRepaired: build.mutation<ItemType, MarkRepairedPayload>({
       query: ({ id, mode }) => ({ url: `/items/${encodeURIComponent(id)}/repaired`, method: 'POST', body: { mode } }),
       transformResponse: (response: { data: ItemType }) => response.data,
@@ -99,6 +123,7 @@ export const {
   useCreateItemMutation,
   useGetItemsQuery,
   useRefreshItemMutation,
+  useFetchFromBankMutation,
   useMarkRepairedMutation,
   useRemoveItemMutation,
   useGetTransactionsQuery,
