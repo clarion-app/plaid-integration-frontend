@@ -63,6 +63,10 @@ export interface AccountType {
   credit_utilization: number | null;
   closed: boolean;
   disconnected: boolean;
+  /** `realtime` iff `balance_realtime_at` is set: the shown balance is a real-time reading (spec 142). */
+  balance_source: 'cached' | 'realtime';
+  balance_realtime_at: string | null;
+  realtime_balance: RealtimeBalanceType;
 }
 
 /** Reasons beyond the stored ones that a link can show needs attention; `consent_expired` is derived from the consent date. */
@@ -117,6 +121,21 @@ export interface BankFetchType {
   message: string | null;
   retry_at: string | null;
 }
+
+export interface RealtimeBalanceType {
+  offered: boolean;
+  reason: OnDemandRefusal | null;
+  state: OnDemandState;
+  requested_at: string | null;
+  in_progress_until: string | null;
+  ended_at: string | null;
+  outcome: 'ok' | 'expired' | 'stopped' | 'account_missing' | 'unavailable' | 'failed' | 'link_error' | null;
+  message: string | null;
+  retry_at: string | null;
+}
+
+/** The PlaidAccountChanged payload: an Account plus its link's id. */
+export type AccountChangedType = AccountType & { item_id: string };
 
 /** The 409 body of an on-demand action. */
 export interface OnDemandRefusalBody {

@@ -45,6 +45,12 @@ const STATUS_LABELS: Record<ItemStatus, string> = {
 const REVOKE_UNCONFIRMED_NOTICE =
   "Clarion could not confirm with Plaid that access was revoked. Remove this link from your Plaid dashboard to stop Plaid's access and billing.";
 
+/** SHAPE-ONLY STUB (spec 142 Phase 4 tests; replaced by T062): the real-time balance control renders nothing yet. */
+function RealtimeBalanceControl({ account }: { account: AccountType }) {
+  void account;
+  return null;
+}
+
 function AccountRow({ account }: { account: AccountType }) {
   return (
     <li className="is-flex is-flex-wrap-wrap is-align-items-baseline is-column-gap-4 py-2" style={{ borderTop: '1px solid var(--bulma-border-weak)' }}>
@@ -67,6 +73,7 @@ function AccountRow({ account }: { account: AccountType }) {
       )}
       {account.closed && <span className="tag is-light">Closed or no longer shared</span>}
       {account.disconnected && <span className="tag is-light">{DISCONNECTED_LABEL}</span>}
+      <RealtimeBalanceControl account={account} />
     </li>
   );
 }

@@ -16,7 +16,7 @@ vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeB
 import { fakeBackend, fixtures, logoId, registeredChannelHandlers } from './testing/fakeBackend';
 import { createTestStore } from './testing/renderWithStore';
 import { plaidIntegrationApi } from './plaidIntegrationApi';
-import './plaidRealtime';
+import { PLAID_ACCOUNT_EVENT } from './plaidRealtime';
 
 const EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidItemStatusChanged';
 
@@ -164,5 +164,112 @@ describe('plaidRealtime', () => {
     expect(cached.bank_fetch).toEqual(inProgress);
     expect(cached.accounts, 'the accounts the payload does not carry are kept').toHaveLength(1);
     expect(fakeBackend.calls('GET', '/items'), 'no refetch for a fetch state change').toHaveLength(1);
+  });
+});
+
+describe('plaidRealtime: PlaidAccountChanged (spec 142, FC §Realtime)', () => {
+  beforeEach(() => {
+    fakeBackend.reset();
+  });
+
+  const two = () => [
+    fixtures.account({ id: 'acc-uuid-1', name: 'Checking' }),
+    fixtures.account({ id: 'acc-uuid-2', name: 'Card', type: 'credit', subtype: 'credit card', current_balance: '250.0000', credit_limit: '1000.0000', credit_utilization: 25 }),
+  ];
+
+  const READ = '2026-12-05T10:00:30Z';
+
+  const changed = (overrides: Record<string, unknown> = {}) => ({
+    ...fixtures.account({
+      id: 'acc-uuid-2', name: 'Card', type: 'credit', subtype: 'credit card',
+      current_balance: '400.5000', available_balance: '599.5000', credit_limit: '1000.0000', credit_utilization: 40,
+      balance_source: 'realtime', balance_realtime_at: READ, balance_updated_at: READ,
+      realtime_balance: fixtures.realtimeBalance({ offered: false, reason: 'too_soon', state: 'ended', outcome: 'ok', ended_at: READ, retry_at: '2026-12-05T10:05:00Z' }),
+    }),
+    item_id: 'item-uuid-1',
+    ...overrides,
+  });
+
+  it('registers a handler for PlaidAccountChanged on the user channel', () => {
+    expect(PLAID_ACCOUNT_EVENT).toBe('.ClarionApp\\PlaidIntegration\\Events\\PlaidAccountChanged');
+    expect(handlerFor(PLAID_ACCOUNT_EVENT)).toBeDefined();
+  });
+
+  it('updates one account in place (balance, label fields, realtime_balance) and leaves the others and the item alone', async () => {
+    const handler = handlerFor(PLAID_ACCOUNT_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const item = fixtures.item({ accounts: two(), status: 'active', syncing: true, bank_fetch: fixtures.bankFetch({ state: 'ended', outcome: 'found' }) });
+    const store = await storeWithCachedItems([item]);
+    const before = cachedItems(store)[0];
+
+    handler!.handler(changed(), store.dispatch);
+
+    const [cached] = cachedItems(store);
+    const [first, card] = cached.accounts;
+    expect(card.current_balance).toBe('400.5000');
+    expect(card.available_balance).toBe('599.5000');
+    expect(card.balance_source).toBe('realtime');
+    expect(card.balance_realtime_at).toBe(READ);
+    expect(card.balance_updated_at).toBe(READ);
+    expect(card.credit_utilization).toBe(40);
+    expect(card.realtime_balance.state).toBe('ended');
+    expect(card.realtime_balance.outcome).toBe('ok');
+    expect(first, 'the other account is untouched').toEqual(before.accounts[0]);
+    const { accounts: _a, ...itemFields } = cached;
+    const { accounts: _b, ...beforeFields } = before;
+    expect(itemFields, "the item's own fields are untouched").toEqual(beforeFields);
+    expect(cached.accounts).toHaveLength(2);
+    expect(fakeBackend.calls('GET', '/items'), 'no refetch').toHaveLength(1);
+  });
+
+  it('shows the in-progress state from the queued push, then the ended one', async () => {
+    const handler = handlerFor(PLAID_ACCOUNT_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithCachedItems([fixtures.item({ accounts: two() })]);
+
+    handler!.handler(
+      changed({
+        current_balance: '250.0000', balance_source: 'cached', balance_realtime_at: null,
+        realtime_balance: fixtures.realtimeBalance({ offered: false, reason: 'in_progress', state: 'in_progress', requested_at: '2026-12-05T10:00:00Z', in_progress_until: '2026-12-05T10:02:00Z' }),
+      }),
+      store.dispatch,
+    );
+
+    expect(cachedItems(store)[0].accounts[1].realtime_balance.state).toBe('in_progress');
+    expect(cachedItems(store)[0].accounts[1].balance_source).toBe('cached');
+  });
+
+  it('invalidates Items for an item it does not hold', async () => {
+    const handler = handlerFor(PLAID_ACCOUNT_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithCachedItems([fixtures.item({ accounts: two() })]);
+
+    handler!.handler(changed({ item_id: 'item-uuid-linked-in-another-tab' }), store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+  });
+
+  it('invalidates Items for an account the cached item does not hold', async () => {
+    const handler = handlerFor(PLAID_ACCOUNT_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithCachedItems([fixtures.item({ accounts: two() })]);
+
+    handler!.handler(changed({ id: 'acc-uuid-new-in-another-tab' }), store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+    expect(cachedItems(store)[0].accounts, 'nothing was replaced meanwhile').toHaveLength(2);
+  });
+
+  it('ignores a payload without an id or item_id', async () => {
+    const handler = handlerFor(PLAID_ACCOUNT_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithCachedItems([fixtures.item({ accounts: two() })]);
+    const before = cachedItems(store);
+
+    handler!.handler({}, store.dispatch);
+    handler!.handler(null, store.dispatch);
+
+    expect(cachedItems(store)).toEqual(before);
+    expect(fakeBackend.calls('GET', '/items')).toHaveLength(1);
   });
 });

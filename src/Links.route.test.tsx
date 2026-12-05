@@ -21,7 +21,8 @@ vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeB
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fakeBackend, fixtures, logoId } from './testing/fakeBackend';
+import { fakeBackend, fixtures, logoId, registeredChannelHandlers } from './testing/fakeBackend';
+import { PLAID_ACCOUNT_EVENT } from './plaidRealtime';
 import { renderAtRoute } from './testing/renderWithStore';
 import { Links } from './Links';
 
@@ -226,5 +227,54 @@ describe('Links logos through the manifest route (spec 141)', () => {
     await waitFor(() => expect(fakeBackend.calls('POST', '/items/item-uuid-1/bank-fetch')).toHaveLength(1));
     expect(await screen.findByText('Fetching from the bank…')).toBeInTheDocument();
     expect(fakeBackend.calls('GET', '/items'), 'the mutation wrote the Item into the cache, no refetch').toHaveLength(1);
+  });
+});
+
+describe('Links real-time balance through the manifest route (spec 142)', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  const ACCOUNT = 'acc-uuid-1';
+
+  it('clicking "Real-time balance" posts to the account route, shows progress, and a PlaidAccountChanged replaces the balance without a reload', async () => {
+    const route = routes.find((r) => r.path === PATH);
+    const name = (route as { element: string }).element.match(/^<\s*([A-Za-z0-9_]+)\s*\/>$/)?.[1] ?? '';
+    const Component = exportsOfIndex[name] as React.ComponentType;
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: [fixtures.item({ institution_name: 'Routed Platypus Bank' })] } });
+    const inProgress = fixtures.account({
+      realtime_balance: fixtures.realtimeBalance({
+        offered: false, reason: 'in_progress', state: 'in_progress', requested_at: '2026-12-05T10:00:00Z', in_progress_until: '2099-01-01T00:00:00Z',
+      }),
+    });
+    fakeBackend.onRealtimeBalance(ACCOUNT, { status: 202, data: { data: inProgress } });
+
+    const { store } = renderAtRoute(<Component />, (route as { path: string }).path);
+    const user = (await import('@testing-library/user-event')).default.setup();
+    await user.click(await screen.findByRole('button', { name: /^real-time balance$/i }));
+
+    await waitFor(() => expect(fakeBackend.calls('POST', `/accounts/${ACCOUNT}/realtime-balance`)).toHaveLength(1));
+    expect(await screen.findByText('Reading from the bank…')).toBeInTheDocument();
+    expect(fakeBackend.calls('GET', '/items'), 'no refetch').toHaveLength(1);
+    expect(fakeBackend.requests.every((r) => !r.path.includes('http')), 'every request stays under the package prefix').toBe(true);
+
+    // The worker finished; the server pushes the account.
+    const handler = registeredChannelHandlers.find((h) => h.event === PLAID_ACCOUNT_EVENT);
+    expect(handler, 'a handler is registered for PlaidAccountChanged').toBeDefined();
+    handler!.handler(
+      {
+        ...fixtures.account({
+          current_balance: '400.5000', available_balance: '399.5000', balance_source: 'realtime', balance_realtime_at: '2026-12-05T10:00:30Z',
+          balance_updated_at: '2026-12-05T10:00:30Z',
+          realtime_balance: fixtures.realtimeBalance({ offered: false, reason: 'too_soon', state: 'ended', outcome: 'ok', ended_at: '2026-12-05T10:00:30Z', retry_at: '2026-12-05T10:05:00Z' }),
+        }),
+        item_id: 'item-uuid-1',
+      },
+      store.dispatch,
+    );
+
+    expect(await screen.findByText('Real-time')).toBeInTheDocument();
+    expect(screen.getByText(/\$400\.50/)).toBeInTheDocument();
+    expect(screen.queryByText('Reading from the bank…')).not.toBeInTheDocument();
+    expect(fakeBackend.calls('GET', '/items'), 'updated in place, no reload').toHaveLength(1);
   });
 });

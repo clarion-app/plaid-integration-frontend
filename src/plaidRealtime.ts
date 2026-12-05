@@ -20,6 +20,9 @@ import type { ItemStatusType } from './types';
 
 export const PLAID_ITEM_STATUS_EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidItemStatusChanged';
 
+/** SHAPE-ONLY (spec 142 Phase 4 tests): the event name; its handler is added by T062. */
+export const PLAID_ACCOUNT_EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidAccountChanged';
+
 registerUserChannelHandler({
   event: PLAID_ITEM_STATUS_EVENT,
   handler: (payload, dispatch) => {

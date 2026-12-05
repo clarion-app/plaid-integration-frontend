@@ -1393,3 +1393,197 @@ describe('Links fetch from the bank (spec 142, FC §Links, FR-005, FR-006)', () 
     });
   });
 });
+
+describe('Links real-time balance (spec 142, FC §Links AccountRow, FR-010, FR-011)', () => {
+  const ACCOUNT = 'acc-uuid-1';
+  const READ = `/accounts/${ACCOUNT}/realtime-balance`;
+  const UPDATED = '2026-12-04T10:00:00Z';
+  const READ_AT = '2026-12-05T10:00:30Z';
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    vi.useRealTimers();
+    sessionStorage.clear();
+  });
+
+  function listWith(realtime: Record<string, unknown> = {}, accountOverrides: Record<string, unknown> = {}, itemOverrides: Record<string, unknown> = {}) {
+    withKeys([
+      fixtures.item({
+        accounts: [fixtures.account({ realtime_balance: fixtures.realtimeBalance(realtime), ...accountOverrides })],
+        ...itemOverrides,
+      }),
+    ]);
+  }
+
+  async function row() {
+    return (await screen.findByText('Checking')).closest('li') as HTMLElement;
+  }
+
+  it('labels a cached balance "Cached · Plaid last updated {time}" and shows no real-time tag', async () => {
+    listWith();
+
+    renderAtRoute(<Links />, PATH);
+    const li = await row();
+
+    expect(within(li).getByText(/Cached · Plaid last updated/)).toHaveTextContent(new Date(UPDATED).toLocaleString());
+    expect(within(li).queryByText('Real-time')).not.toBeInTheDocument();
+  });
+
+  it('labels a real-time balance with the tag "Real-time" and "read {time}"', async () => {
+    listWith({}, { balance_source: 'realtime', balance_realtime_at: READ_AT, balance_updated_at: READ_AT, current_balance: '400.5000' });
+
+    renderAtRoute(<Links />, PATH);
+    const li = await row();
+
+    expect(within(li).getByText('Real-time')).toHaveClass('tag');
+    expect(within(li).getByText(/^read /)).toHaveTextContent(new Date(READ_AT).toLocaleString());
+    expect(within(li).queryByText(/Cached · Plaid last updated/)).not.toBeInTheDocument();
+    expect(li).toHaveTextContent('$400.50');
+  });
+
+  it('shows a missing balance as "not known" and never prints null', async () => {
+    listWith({}, { current_balance: null, available_balance: null, balance_updated_at: null });
+
+    renderAtRoute(<Links />, PATH);
+    const li = await row();
+
+    expect(li).toHaveTextContent('Current: —');
+    expect(li).toHaveTextContent('Available: —');
+    expect(li.textContent).not.toMatch(/null|undefined|Invalid Date/);
+    expect(within(li).getByText(/Cached · Plaid last updated/)).toBeInTheDocument();
+  });
+
+  it('offers "Real-time balance" when the account is offered', async () => {
+    listWith();
+
+    renderAtRoute(<Links />, PATH);
+
+    const button = await screen.findByRole('button', { name: /^real-time balance$/i });
+    expect(within((await row())).getByRole('button', { name: /^real-time balance$/i })).toBe(button);
+  });
+
+  it('shows "Reading from the bank…" and no button while in progress, distinct from the fetch and from Downloading', async () => {
+    listWith({ offered: false, reason: 'in_progress', state: 'in_progress', requested_at: '2026-12-05T10:00:00Z', in_progress_until: '2099-01-01T00:00:00Z' });
+
+    renderAtRoute(<Links />, PATH);
+
+    const li = await row();
+    expect(within(li).getByText('Reading from the bank…')).toBeInTheDocument();
+    expect(within(li).queryByRole('button', { name: /real-time balance/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Fetching from the bank…')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Downloading…/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['failed', 'The real-time balance reading did not complete. You can try again later.'],
+    ['expired', 'The real-time balance did not complete. You can ask again.'],
+    ['account_missing', 'This account is no longer shared by the link, so its balance could not be read.'],
+    ['unavailable', 'This institution does not support real-time balance. The cached balance is shown.'],
+  ])('an ended reading (%s) shows its message', async (outcome, message) => {
+    listWith({ offered: true, state: 'ended', ended_at: '2026-12-05T10:02:00Z', outcome, message });
+
+    renderAtRoute(<Links />, PATH);
+    const li = await row();
+
+    expect(within(li).getByText(new RegExp(message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
+  });
+
+  it.each([
+    ['other_node', 'Real-time balance is available on the node where this link was made.', null],
+    ['account_not_ready', "This account's details are still downloading. Try again in a moment.", null],
+    ['too_soon', 'A real-time balance was read recently.', '2026-12-05T10:05:00Z'],
+  ])('a reading that is not offered (%s) shows its reason sentence and no button', async (reason, message, retryAt) => {
+    listWith({ offered: false, reason, message, retry_at: retryAt });
+
+    renderAtRoute(<Links />, PATH);
+    const li = await row();
+
+    expect(within(li).getByText(new RegExp(message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
+    if (retryAt) {
+      expect(within(li).getByText(/You can ask again at/)).toHaveTextContent(new Date(retryAt).toLocaleString());
+    } else {
+      expect(within(li).queryByText(/You can ask again at/)).not.toBeInTheDocument();
+    }
+    expect(within(li).queryByRole('button', { name: /real-time balance/i })).not.toBeInTheDocument();
+  });
+
+  it('a 409 from the post shows its message and time and nothing else', async () => {
+    listWith();
+    fakeBackend.onRealtimeBalance(ACCOUNT, {
+      status: 409,
+      data: { error: 'too_soon', message: 'A real-time balance was read recently.', retry_at: '2026-12-05T10:05:00Z' },
+    });
+
+    renderAtRoute(<Links />, PATH);
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^real-time balance$/i }));
+
+    await waitFor(() => expect(fakeBackend.calls('POST', READ)).toHaveLength(1));
+    const li = await row();
+    expect(await within(li).findByText(/A real-time balance was read recently\./)).toBeInTheDocument();
+    expect(within(li).getByText(/You can ask again at/)).toBeInTheDocument();
+    expect(li.textContent).not.toMatch(/did not complete/);
+  });
+
+  it('a 202 writes the in-progress account into the list without a refetch', async () => {
+    listWith();
+    fakeBackend.onRealtimeBalance(ACCOUNT, {
+      status: 202,
+      data: {
+        data: fixtures.account({
+          realtime_balance: fixtures.realtimeBalance({
+            offered: false, reason: 'in_progress', state: 'in_progress', requested_at: '2026-12-05T10:00:00Z', in_progress_until: '2099-01-01T00:00:00Z',
+          }),
+        }),
+      },
+    });
+
+    renderAtRoute(<Links />, PATH);
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^real-time balance$/i }));
+
+    expect(await screen.findByText('Reading from the bank…')).toBeInTheDocument();
+    expect(fakeBackend.calls('GET', '/items'), 'the mutation wrote the Account into the cache').toHaveLength(1);
+  });
+
+  describe('the in-progress timer', () => {
+    const SOON = '2026-12-05T10:01:00Z';
+
+    function inProgress(until = SOON) {
+      listWith({ offered: false, reason: 'in_progress', state: 'in_progress', requested_at: '2026-12-05T10:00:00Z', in_progress_until: until });
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+    });
+
+    it('refetches Items once, one second after in_progress_until', async () => {
+      inProgress();
+      renderAtRoute(<Links />, PATH);
+      await screen.findByText('Reading from the bank…');
+      expect(fakeBackend.calls('GET', '/items')).toHaveLength(1);
+
+      // The clock advances with real time (shouldAdvanceTime): the margin is
+      // taken from the clock's own reading, not from the instant the test set.
+      const fireAt = Date.parse(SOON) + 1000;
+      await act(async () => { vi.advanceTimersByTime(fireAt - Date.now() - 100); });
+      expect(fakeBackend.calls('GET', '/items'), 'not before the instant plus one second').toHaveLength(1);
+
+      await act(async () => { vi.advanceTimersByTime(200); });
+      await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+
+      await act(async () => { vi.advanceTimersByTime(120_000); });
+      expect(fakeBackend.calls('GET', '/items'), 'one refetch, not a loop').toHaveLength(2);
+    });
+
+    it('clears the timer on unmount', async () => {
+      inProgress();
+      const { unmount } = renderAtRoute(<Links />, PATH);
+      await screen.findByText('Reading from the bank…');
+
+      unmount();
+      await act(async () => { vi.advanceTimersByTime(120_000); });
+
+      expect(fakeBackend.calls('GET', '/items')).toHaveLength(1);
+    });
+  });
+});

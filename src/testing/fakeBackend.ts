@@ -58,6 +58,14 @@ class FakeBackend {
     return this.on('POST', `/items/${itemId}/bank-fetch`, reply);
   }
 
+  /**
+   * Script POST /accounts/{id}/realtime-balance: a 202 with the Account, or
+   * the 409 body the test chooses (spec 142 FC §API slice).
+   */
+  onRealtimeBalance(accountId: string, reply: FakeReply | ((request: FakeRequest) => FakeReply)): this {
+    return this.on('POST', `/accounts/${accountId}/realtime-balance`, reply);
+  }
+
   calls(method: string, path: string): FakeRequest[] {
     return this.requests.filter((r) => r.method === method.toUpperCase() && r.path === path);
   }
@@ -157,6 +165,22 @@ export const fixtures = {
     credit_utilization: null,
     closed: false,
     disconnected: false,
+    balance_source: 'cached',
+    balance_realtime_at: null,
+    realtime_balance: fixtures.realtimeBalance(),
+    ...overrides,
+  }),
+  /** The Account's realtime_balance object (contracts/api.md §Resource additions): idle and offered unless overridden. */
+  realtimeBalance: (overrides: Record<string, unknown> = {}) => ({
+    offered: true,
+    reason: null,
+    state: 'idle',
+    requested_at: null,
+    in_progress_until: null,
+    ended_at: null,
+    outcome: null,
+    message: null,
+    retry_at: null,
     ...overrides,
   }),
   /** The Item's bank_fetch object (contracts/api.md §Resource additions): idle and offered unless overridden. */
