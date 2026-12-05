@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 
 /**
  * T037 — <Links /> through its manifest route (/clarion-app/plaid-integration/links), following
@@ -39,5 +39,41 @@ describe('Links via its declared route', () => {
 
     expect(await screen.findByText('Routed Platypus Bank')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /link an institution/i })).toBeInTheDocument();
+  });
+
+  it('shows the limit and utilisation of a seeded card and neither for a seeded checking account', async () => {
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            institution_name: 'Routed Platypus Bank',
+            accounts: [
+              fixtures.account({ id: 'acc-routed-checking', name: 'Routed Checking' }),
+              fixtures.account({
+                id: 'acc-routed-card',
+                name: 'Routed Card',
+                type: 'credit',
+                subtype: 'credit card',
+                current_balance: '1700.0000',
+                credit_limit: '5000.0000',
+                credit_utilization: 34,
+              }),
+            ],
+          }),
+        ],
+      },
+    });
+
+    renderAtRoute(<Links />, PATH);
+
+    expect(await screen.findByText('Routed Card')).toBeInTheDocument();
+    const card = within(screen.getByText('Routed Card').closest('li') as HTMLElement);
+    expect(card.getByText(/Limit:/)).toHaveTextContent('Limit: $5,000.00');
+    expect(card.getByText(/Utilisation:/)).toHaveTextContent('Utilisation: 34%');
+    const checking = within(screen.getByText('Routed Checking').closest('li') as HTMLElement);
+    expect(checking.queryByText(/Limit/)).not.toBeInTheDocument();
+    expect(checking.queryByText(/Utilisation/)).not.toBeInTheDocument();
   });
 });

@@ -567,4 +567,79 @@ describe('Links', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     });
   });
+
+  describe('credit limit and utilisation', () => {
+    const card = (overrides: Record<string, unknown> = {}) =>
+      fixtures.account({
+        id: 'acc-uuid-card',
+        name: 'Platypus Card',
+        mask: '4444',
+        type: 'credit',
+        subtype: 'credit card',
+        current_balance: '6000.0000',
+        available_balance: null,
+        credit_limit: '5000.0000',
+        credit_utilization: 120,
+        ...overrides,
+      });
+
+    /** The list row of an account, by its name. */
+    const rowOf = (name: string) => {
+      const row = screen.getByText(name).closest('li');
+      expect(row, `${name} is listed`).not.toBeNull();
+      return within(row as HTMLElement);
+    };
+
+    it('shows the formatted limit and the utilisation exactly as sent, even above 100%', async () => {
+      withKeys([fixtures.item({ accounts: [card()] })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('Platypus Card')).toBeInTheDocument();
+      const row = rowOf('Platypus Card');
+      expect(row.getByText(/Limit:/)).toHaveTextContent('Limit: $5,000.00');
+      expect(row.getByText(/Utilisation:/)).toHaveTextContent('Utilisation: 120%');
+    });
+
+    it('shows a utilisation of zero as 0%', async () => {
+      withKeys([fixtures.item({ accounts: [card({ credit_utilization: 0, current_balance: '-25.0000' })] })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('Platypus Card')).toBeInTheDocument();
+      expect(rowOf('Platypus Card').getByText(/Utilisation:/)).toHaveTextContent('Utilisation: 0%');
+    });
+
+    it('a limit without a utilisation shows the limit only', async () => {
+      withKeys([fixtures.item({ accounts: [card({ current_balance: null, credit_utilization: null })] })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('Platypus Card')).toBeInTheDocument();
+      const row = rowOf('Platypus Card');
+      expect(row.getByText(/Limit:/)).toHaveTextContent('Limit: $5,000.00');
+      expect(row.queryByText(/Utilisation/)).not.toBeInTheDocument();
+    });
+
+    it('a deposit account and a credit account without a limit show neither', async () => {
+      withKeys([
+        fixtures.item({
+          accounts: [
+            fixtures.account(),
+            card({ id: 'acc-uuid-nolimit', name: 'Unlimited Card', credit_limit: null, credit_utilization: null }),
+          ],
+        }),
+      ]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('Unlimited Card')).toBeInTheDocument();
+      for (const name of ['Checking', 'Unlimited Card']) {
+        const row = rowOf(name);
+        expect(row.queryByText(/Limit/)).not.toBeInTheDocument();
+        expect(row.queryByText(/Utilisation/)).not.toBeInTheDocument();
+      }
+      expect(document.body.textContent ?? '').not.toMatch(/null|undefined|NaN/);
+    });
+  });
 });

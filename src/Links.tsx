@@ -53,6 +53,14 @@ function AccountRow({ account }: { account: AccountType }) {
       <span className="is-size-7">
         Available: <Money value={account.available_balance} currency={account.currency_code} />
       </span>
+      {account.credit_limit !== null && (
+        <span className="is-size-7">
+          Limit: <Money value={account.credit_limit} currency={account.currency_code} />
+        </span>
+      )}
+      {account.credit_limit !== null && account.credit_utilization !== null && (
+        <span className="is-size-7">Utilisation: {account.credit_utilization}%</span>
+      )}
       {account.closed && <span className="tag is-light">Closed or no longer shared</span>}
       {account.disconnected && <span className="tag is-light">{DISCONNECTED_LABEL}</span>}
     </li>
