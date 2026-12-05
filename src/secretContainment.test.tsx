@@ -1,0 +1,125 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+/**
+ * T034 — a Plaid secret typed into the settings screen never stays anywhere
+ * in the browser once saved (SC-007, research R9): not in the DOM, not in the
+ * RTK store (RTK keeps a mutation's arguments in state until it is reset),
+ * not in any input, not in web storage, not in the console. Adapted from
+ * life-log-frontend's secretContainment.test.tsx, but with the package's real
+ * slice in a real store.
+ */
+
+vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
+vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
+
+import { fakeBackend, fixtures } from './testing/fakeBackend';
+import { renderAtRoute, TestStore } from './testing/renderWithStore';
+import { PlaidSettings } from './PlaidSettings';
+
+const PATH = '/clarion-app/plaid-integration/settings';
+const SENTINEL_SECRET = 'SENTINEL-PLAID-SECRET-137';
+const SENTINEL_CLIENT_ID = 'SENTINEL-CLIENT-ID-137';
+
+function assertNoSentinel(store: TestStore, consoleText: string) {
+  const html = document.body.innerHTML;
+  const state = JSON.stringify(store.getState());
+  for (const sentinel of [SENTINEL_SECRET]) {
+    expect(html, 'the DOM').not.toContain(sentinel);
+    expect(state, 'the RTK store').not.toContain(sentinel);
+    for (const input of Array.from(document.querySelectorAll('input, textarea, select'))) {
+      expect((input as HTMLInputElement).value, 'an input value').not.toContain(sentinel);
+    }
+    expect(JSON.stringify({ ...sessionStorage }), 'sessionStorage').not.toContain(sentinel);
+    expect(JSON.stringify({ ...localStorage }), 'localStorage').not.toContain(sentinel);
+    expect(consoleText, 'the console').not.toContain(sentinel);
+  }
+  // The full client id is never shown back either; only its last 4.
+  expect(html).not.toContain(SENTINEL_CLIENT_ID);
+  expect(state).not.toContain(SENTINEL_CLIENT_ID);
+}
+
+describe('secretContainment — the Plaid secret never stays in the browser', () => {
+  let consoleCalls: unknown[][] = [];
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    sessionStorage.clear();
+    localStorage.clear();
+    consoleCalls = [];
+    for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        consoleCalls.push(args);
+      });
+    }
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const consoleText = () => consoleCalls.map((args) => args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')).join('\n');
+
+  it('after saving new keys, the sentinel is nowhere in the DOM, the store, any input, storage or the console', async () => {
+    const user = userEvent.setup();
+    let stored: unknown = fixtures.unconfigured;
+    fakeBackend.on('GET', '/credentials', () => ({ status: 200, data: stored }));
+    fakeBackend.on('PUT', '/credentials', () => {
+      stored = { ...fixtures.configured, environment: 'sandbox', client_id_last4: '-137' };
+      return { status: 200, data: stored };
+    });
+
+    const { store } = renderAtRoute(<PlaidSettings />, PATH);
+
+    await user.selectOptions(await screen.findByLabelText(/environment/i), 'sandbox');
+    await user.type(screen.getByLabelText(/client id/i), SENTINEL_CLIENT_ID);
+    await user.type(screen.getByLabelText(/^secret/i), SENTINEL_SECRET);
+    await user.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() => expect(fakeBackend.calls('PUT', '/credentials')).toHaveLength(1));
+    expect(await screen.findByText(/a secret is stored/i)).toBeInTheDocument();
+
+    await waitFor(() => assertNoSentinel(store, consoleText()));
+  });
+
+  it('after replacing the secret of stored keys, the sentinel is nowhere either', async () => {
+    const user = userEvent.setup();
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('PUT', '/credentials', { status: 200, data: fixtures.configured });
+
+    const { store } = renderAtRoute(<PlaidSettings />, PATH);
+
+    await user.type(await screen.findByLabelText(/client id/i), 'client-id-fixture-0001');
+    await user.type(screen.getByLabelText('New secret (leave blank to keep current)'), SENTINEL_SECRET);
+    await user.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() => expect(fakeBackend.calls('PUT', '/credentials')).toHaveLength(1));
+    expect((fakeBackend.calls('PUT', '/credentials')[0].body as Record<string, unknown>).secret).toBe(SENTINEL_SECRET);
+
+    await waitFor(() => assertNoSentinel(store, consoleText()));
+  });
+
+  it('a rejected save does not keep the secret either', async () => {
+    const user = userEvent.setup();
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.unconfigured });
+    fakeBackend.on('PUT', '/credentials', {
+      status: 422,
+      data: { message: 'The redirect uri field format is invalid.', errors: { redirect_uri: ['The redirect uri must start with https://.'] } },
+    });
+
+    const { store } = renderAtRoute(<PlaidSettings />, PATH);
+
+    await user.selectOptions(await screen.findByLabelText(/environment/i), 'sandbox');
+    await user.type(screen.getByLabelText(/client id/i), 'client-id-fixture-0001');
+    await user.type(screen.getByLabelText(/^secret/i), SENTINEL_SECRET);
+    await user.type(screen.getByLabelText(/redirect/i), 'http://not-https.example');
+    await user.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() => expect(fakeBackend.calls('PUT', '/credentials')).toHaveLength(1));
+    expect(await screen.findByText(/https/i)).toBeInTheDocument();
+    const state = JSON.stringify(store.getState());
+    expect(state, 'the RTK store after a failed save').not.toContain(SENTINEL_SECRET);
+  });
+});

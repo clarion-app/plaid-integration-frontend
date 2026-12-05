@@ -1,0 +1,97 @@
+/** API shapes (contracts/api.md). Money is always a decimal string. */
+
+export type CredentialsType =
+  | { configured: false }
+  | {
+      configured: true;
+      environment: 'sandbox' | 'production';
+      client_id_last4: string | null;
+      has_secret: boolean;
+      secret_updated_at: string | null;
+      redirect_uri: string | null;
+    };
+
+export interface SaveCredentialsPayload {
+  environment: string;
+  client_id: string;
+  /** '' keeps the stored secret. */
+  secret: string;
+  redirect_uri: string | null;
+}
+
+export interface LinkTokenType {
+  link_token: string;
+  expiration: string | null;
+}
+
+export interface CreateLinkTokenPayload {
+  item_id?: string | null;
+  mode?: 'repair' | 'accounts';
+}
+
+export interface CreateItemPayload {
+  public_token: string;
+  institution: { id: string | null; name: string };
+  accounts: Array<{ id: string; mask: string | null; type: string | null; subtype: string | null }>;
+}
+
+export type ItemStatus = 'active' | 'syncing_history' | 'failed' | 'needs_attention' | 'removing' | 'disconnected';
+
+export interface AccountType {
+  id: string;
+  name: string;
+  official_name: string | null;
+  mask: string | null;
+  type: string;
+  subtype: string | null;
+  currency_code: string | null;
+  current_balance: string | null;
+  available_balance: string | null;
+  balance_updated_at: string | null;
+  closed: boolean;
+  disconnected: boolean;
+}
+
+export interface ItemType {
+  id: string;
+  institution_name: string;
+  status: ItemStatus;
+  syncing: boolean;
+  attention_reason: string | null;
+  message: string | null;
+  no_transactions_reported: boolean;
+  revoke_unconfirmed: boolean;
+  last_success_at: string | null;
+  last_attempt_at: string | null;
+  accounts: AccountType[];
+}
+
+/** The broadcast payload: the Item resource without accounts. */
+export type ItemStatusType = Omit<ItemType, 'accounts'>;
+
+export interface TransactionType {
+  id: string;
+  account_id: string;
+  account_name: string | null;
+  date: string;
+  authorized_date: string | null;
+  name: string;
+  merchant_name: string | null;
+  amount: string;
+  direction: 'in' | 'out';
+  currency_code: string | null;
+  category_primary: string | null;
+  category_detailed: string | null;
+  pending: boolean;
+  account_disconnected: boolean;
+}
+
+export interface TransactionPageType {
+  data: TransactionType[];
+  meta: { page: number; per_page: number; total: number };
+}
+
+export interface TransactionQueryArgs {
+  page?: number;
+  per_page?: number;
+}

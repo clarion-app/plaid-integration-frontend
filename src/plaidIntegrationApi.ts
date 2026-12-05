@@ -1,14 +1,74 @@
 import { createApi } from '@reduxjs/toolkit/query/react';
 import { createBaseQuery } from '@clarion-app/frontend-base';
 import { backend } from './config';
+import type {
+  CreateItemPayload,
+  CreateLinkTokenPayload,
+  CredentialsType,
+  ItemType,
+  LinkTokenType,
+  SaveCredentialsPayload,
+  TransactionPageType,
+  TransactionQueryArgs,
+} from './types';
 
 /**
  * The package's one RTK Query slice (contracts/frontend-manifest.md), listed
- * in customFields.clarion.api. Endpoints are added per user story (T043+).
+ * in customFields.clarion.api. Endpoints follow contracts/api.md.
+ *
+ * saveCredentials carries the secret in its arguments, which RTK keeps in
+ * state until the mutation is reset: callers must reset() it once it settles
+ * (PlaidSettings does).
  */
 export const plaidIntegrationApi = createApi({
   reducerPath: 'clarion-app-plaid-integration-api',
   baseQuery: createBaseQuery({ routePrefix: '/api/clarion-app/plaid-integration', backendConfig: backend }),
   tagTypes: ['Credentials', 'Items', 'Transactions'],
-  endpoints: () => ({}),
+  endpoints: (build) => ({
+    getCredentials: build.query<CredentialsType, void>({
+      query: () => '/credentials',
+      providesTags: ['Credentials'],
+    }),
+
+    saveCredentials: build.mutation<CredentialsType, SaveCredentialsPayload>({
+      query: (body) => ({ url: '/credentials', method: 'PUT', body }),
+      invalidatesTags: ['Credentials', 'Items'],
+    }),
+
+    deleteCredentials: build.mutation<void, void>({
+      query: () => ({ url: '/credentials', method: 'DELETE' }),
+      invalidatesTags: ['Credentials', 'Items'],
+    }),
+
+    createLinkToken: build.mutation<LinkTokenType, CreateLinkTokenPayload | void>({
+      query: (body) => ({ url: '/link-token', method: 'POST', body: body ?? {} }),
+    }),
+
+    createItem: build.mutation<ItemType, CreateItemPayload>({
+      query: (body) => ({ url: '/items', method: 'POST', body }),
+      transformResponse: (response: { data: ItemType }) => response.data,
+      invalidatesTags: ['Items', 'Transactions'],
+    }),
+
+    getItems: build.query<ItemType[], void>({
+      query: () => '/items',
+      transformResponse: (response: { data: ItemType[] }) => response?.data ?? [],
+      providesTags: ['Items'],
+    }),
+
+    getTransactions: build.query<TransactionPageType, TransactionQueryArgs | void>({
+      query: (args) => ({ url: '/transactions', params: args ?? {} }),
+      providesTags: ['Transactions'],
+    }),
+  }),
 });
+
+export const {
+  useGetCredentialsQuery,
+  useSaveCredentialsMutation,
+  useDeleteCredentialsMutation,
+  useCreateLinkTokenMutation,
+  useCreateItemMutation,
+  useGetItemsQuery,
+  useGetTransactionsQuery,
+} = plaidIntegrationApi;
