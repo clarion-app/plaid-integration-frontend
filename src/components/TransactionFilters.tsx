@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { PaymentChannel } from '../types';
 
 /**
  * The transaction filter bar (FR-015, FR-016). Controlled: the screen owns the
@@ -17,6 +18,7 @@ export interface TransactionFilterValues {
   min_amount?: string;
   max_amount?: string;
   q?: string;
+  payment_channel?: PaymentChannel;
 }
 
 export interface TransactionFilterAccount {
@@ -60,7 +62,7 @@ export function TransactionFilters({ value, accounts, onChange }: TransactionFil
   );
 
   const set = (key: keyof TransactionFilterValues, next: string) => {
-    onChange({ ...value, [key]: next });
+    onChange({ ...value, [key]: next } as TransactionFilterValues);
   };
 
   const onSearch = (next: string) => {
@@ -123,6 +125,21 @@ export function TransactionFilters({ value, accounts, onChange }: TransactionFil
           value={value.max_amount ?? ''}
           onChange={(e) => set('max_amount', e.target.value)}
         />
+      </div>
+      <div className="field mb-0">
+        <label className="label is-small" htmlFor={`${id}-channel`}>Payment channel</label>
+        <div className="select is-small">
+          <select
+            id={`${id}-channel`}
+            value={value.payment_channel ?? ''}
+            onChange={(e) => set('payment_channel', e.target.value)}
+          >
+            <option value="">All</option>
+            <option value="online">Online</option>
+            <option value="in_store">In store</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
       </div>
       <div className="field mb-0">
         <label className="label is-small" htmlFor={`${id}-q`}>Search</label>

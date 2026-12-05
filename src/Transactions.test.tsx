@@ -309,6 +309,89 @@ describe('Transactions (filters, search and paging)', () => {
   });
 });
 
+describe('Transactions (payment channel filter)', () => {
+  const items = [fixtures.item({ accounts: [fixtures.account(), fixtures.account({ id: 'acc-uuid-2', name: 'Travel Card', mask: '4444' })] })];
+
+  function LocationProbe() {
+    const location = useLocation();
+    return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
+  }
+
+  const screenAt = (entry: string = PATH) => renderAtRoute(<><Transactions /><LocationProbe /></>, PATH, entry);
+  const transactionCalls = () => fakeBackend.calls('GET', '/transactions');
+  const lastParams = () => transactionCalls()[transactionCalls().length - 1]?.params ?? {};
+  const currentSearch = () => new URLSearchParams((screen.getByTestId('location').textContent ?? '').split('?')[1] ?? '');
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: items } });
+    fakeBackend.on('GET', '/transactions', { status: 200, data: fixtures.page(rows) });
+  });
+
+  it('choosing a channel writes it to the URL and sends it with the other filters', async () => {
+    screenAt(`${PATH}?from=2026-11-01&q=coffee`);
+    await rowFor('Fixture Coffee Shop');
+
+    await userEvent.setup().selectOptions(await screen.findByLabelText(/^payment channel$/i), 'in_store');
+
+    await waitFor(() => expect(lastParams()).toEqual(expect.objectContaining({ payment_channel: 'in_store', from: '2026-11-01', q: 'coffee' })));
+    expect(currentSearch().get('payment_channel')).toBe('in_store');
+    expect(currentSearch().get('from')).toBe('2026-11-01');
+  });
+
+  it('reads the channel from the URL, so a reload keeps it', async () => {
+    screenAt(`${PATH}?payment_channel=online&account_id=acc-uuid-2`);
+
+    await waitFor(() => expect(transactionCalls().length).toBeGreaterThan(0));
+    expect(transactionCalls()[0].params).toEqual(expect.objectContaining({ payment_channel: 'online', account_id: 'acc-uuid-2' }));
+    expect((await screen.findByLabelText(/^payment channel$/i) as HTMLSelectElement).value).toBe('online');
+  });
+
+  it('choosing All removes the channel from the URL and from the request', async () => {
+    screenAt(`${PATH}?payment_channel=other`);
+    await rowFor('Fixture Coffee Shop');
+    const select = (await screen.findByLabelText(/^payment channel$/i)) as HTMLSelectElement;
+
+    await userEvent.setup().selectOptions(select, select.options[0]);
+
+    await waitFor(() => expect(lastParams().payment_channel).toBeUndefined());
+    expect(currentSearch().has('payment_channel')).toBe(false);
+  });
+
+  it('changing the channel goes back to the first page', async () => {
+    fakeBackend.on('GET', '/transactions', (request) => ({
+      status: 200,
+      data: fixtures.page(rows, { page: Number(request.params.page ?? 1), per_page: 50, total: 120 }),
+    }));
+
+    screenAt();
+    await rowFor('Fixture Coffee Shop');
+    await userEvent.setup().click(await screen.findByRole('button', { name: /next/i }));
+    await waitFor(() => expect(lastParams().page).toBe('2'));
+
+    await userEvent.setup().selectOptions(await screen.findByLabelText(/^payment channel$/i), 'online');
+
+    await waitFor(() => expect(lastParams().payment_channel).toBe('online'));
+    expect(lastParams().page ?? '1').toBe('1');
+  });
+
+  it('shows "No transactions match these filters." when the channel matches nothing', async () => {
+    fakeBackend.on('GET', '/transactions', (request) => ({
+      status: 200,
+      data: fixtures.page(request.params.payment_channel ? [] : rows),
+    }));
+
+    screenAt();
+    await rowFor('Fixture Coffee Shop');
+    expect(screen.queryByText(/no transactions match/i)).not.toBeInTheDocument();
+
+    await userEvent.setup().selectOptions(await screen.findByLabelText(/^payment channel$/i), 'other');
+
+    expect(await screen.findByText('No transactions match these filters.')).toBeInTheDocument();
+    expect(screen.queryAllByRole('row').filter((r) => (r.textContent ?? '').includes('Fixture Coffee Shop'))).toHaveLength(0);
+  });
+});
+
 /**
  * The payment-channel tag and the transaction detail opened from a row
  * (contracts/frontend.md §List, §Detail; FR-013, FR-014; acceptance 1.1, 1.7).

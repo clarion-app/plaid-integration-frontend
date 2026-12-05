@@ -111,4 +111,38 @@ describe('TransactionFilters', () => {
     expect((screen.getByLabelText(/^max amount$/i) as HTMLInputElement).value).toBe('9');
     expect((screen.getByLabelText(/^search$/i) as HTMLInputElement).value).toBe('coffee');
   });
+
+  it('offers a "Payment channel" select with All, Online, In store and Other', () => {
+    render(<Harness spy={vi.fn()} />);
+
+    const select = screen.getByLabelText(/^payment channel$/i) as HTMLSelectElement;
+    expect(select.tagName).toBe('SELECT');
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['All', 'Online', 'In store', 'Other']);
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['', 'online', 'in_store', 'other']);
+    expect(select.value).toBe('');
+  });
+
+  it('reports the chosen channel with the other filters kept, and All clears it', async () => {
+    const spy = vi.fn();
+    render(<Harness spy={spy} initial={{ account_id: 'acc-uuid-1', q: 'coffee' }} />);
+    const select = screen.getByLabelText(/^payment channel$/i) as HTMLSelectElement;
+    const user = userEvent.setup();
+
+    await user.selectOptions(select, 'in_store');
+    expect(last(spy)).toEqual(expect.objectContaining({ payment_channel: 'in_store', account_id: 'acc-uuid-1', q: 'coffee' }));
+    expect(select.value).toBe('in_store');
+
+    await user.selectOptions(select, 'online');
+    expect(last(spy)?.payment_channel).toBe('online');
+
+    await user.selectOptions(select, select.options[0]);
+    expect(last(spy)?.payment_channel ?? '').toBe('');
+    expect(last(spy)).toEqual(expect.objectContaining({ account_id: 'acc-uuid-1' }));
+  });
+
+  it('shows the channel it is given (restored from the URL)', () => {
+    render(<TransactionFilters accounts={accounts} onChange={() => {}} value={{ payment_channel: 'other' }} />);
+
+    expect((screen.getByLabelText(/^payment channel$/i) as HTMLSelectElement).value).toBe('other');
+  });
 });

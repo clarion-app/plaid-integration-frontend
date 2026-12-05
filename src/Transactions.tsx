@@ -12,13 +12,13 @@ import {
 } from './components/TransactionFilters';
 
 /** The filters, in the order they appear in the URL's query string. */
-const FILTER_KEYS = ['account_id', 'from', 'to', 'min_amount', 'max_amount', 'q'] as const;
+const FILTER_KEYS = ['account_id', 'from', 'to', 'min_amount', 'max_amount', 'q', 'payment_channel'] as const;
 
 function filtersFrom(params: URLSearchParams): TransactionFilterValues {
   const out: TransactionFilterValues = {};
   for (const key of FILTER_KEYS) {
     const value = params.get(key);
-    if (value !== null && value !== '') out[key] = value;
+    if (value !== null && value !== '') (out as Record<string, string>)[key] = value;
   }
   return out;
 }
