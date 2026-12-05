@@ -71,81 +71,107 @@ export function PlaidSettings() {
   }
 
   if (isLoading) {
-    return <div className="p-4">Loading…</div>;
+    return (
+      <section className="section">
+        <p>Loading…</p>
+      </section>
+    );
   }
 
   return (
-    <div className="p-4 max-w-xl">
-      <h1 className="text-2xl font-bold mb-2">Plaid settings</h1>
-      <p className="text-sm text-gray-600 mb-4">
-        Enter the keys from your own Plaid dashboard. They are stored encrypted on your Clarion node and are never shown again.
-      </p>
+    <section className="section">
+      <div className="container" style={{ maxWidth: '40rem' }}>
+        <h1 className="title">Plaid settings</h1>
+        <p className="subtitle is-6 has-text-grey">
+          Enter the keys from your own Plaid dashboard. They are stored encrypted on your Clarion node and are never shown again.
+        </p>
 
-      {configured && (
-        <div className="mb-4 rounded border p-3 text-sm" data-testid="stored-keys">
-          <div>Environment: {configured.environment}</div>
-          {configured.client_id_last4 && <div>Client ID ending in {configured.client_id_last4}</div>}
-          {configured.has_secret && (
-            <div>
-              A secret is stored
-              {configured.secret_updated_at ? ` (updated ${formatTimestamp(configured.secret_updated_at)})` : ''}.
+        {configured && (
+          <div className="notification is-info is-light" data-testid="stored-keys">
+            <p className="has-text-weight-semibold mb-1">Keys on file</p>
+            <p>Environment: {configured.environment}</p>
+            {configured.client_id_last4 && <p>Client ID ending in {configured.client_id_last4}</p>}
+            {configured.has_secret && (
+              <p>
+                A secret is stored
+                {configured.secret_updated_at ? ` (updated ${formatTimestamp(configured.secret_updated_at)})` : ''}.
+              </p>
+            )}
+          </div>
+        )}
+
+        <form onSubmit={onSubmit} className="box" autoComplete="off" noValidate>
+          <div className="field">
+            <label htmlFor="plaid-environment" className="label">Environment</label>
+            <div className="control">
+              <div className="select is-fullwidth">
+                <select
+                  id="plaid-environment"
+                  value={currentEnvironment}
+                  onChange={(e) => setEnvironment(e.target.value)}
+                >
+                  <option value="sandbox">sandbox</option>
+                  <option value="production">production</option>
+                </select>
+              </div>
+            </div>
+            <p className="help">Use sandbox to try things out with Plaid's test banks.</p>
+          </div>
+
+          <div className="field">
+            <label htmlFor="plaid-client-id" className="label">Client ID</label>
+            <div className="control">
+              <input id="plaid-client-id" ref={clientIdRef} type="text" autoComplete="off" className="input" />
+            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="plaid-secret" className="label">
+              {configured?.has_secret ? UPDATE_SECRET_LABEL : 'Secret'}
+            </label>
+            <div className="control">
+              <input id="plaid-secret" ref={secretRef} type="password" autoComplete="new-password" className="input" />
+            </div>
+            <p className="help">The secret for the environment chosen above.</p>
+          </div>
+
+          <div className="field">
+            <label htmlFor="plaid-redirect-uri" className="label">OAuth redirect URI (optional)</label>
+            <div className="control">
+              <input
+                id="plaid-redirect-uri"
+                type="text"
+                inputMode="url"
+                value={currentRedirect}
+                onChange={(e) => setRedirectUri(e.target.value)}
+                className="input"
+                placeholder="https://your-node/clarion-app/plaid-integration/oauth-return"
+              />
+            </div>
+            <p className="help">Only needed for banks that use their own login page. It must also be registered in your Plaid dashboard.</p>
+          </div>
+
+          {errors.length > 0 && (
+            <div className="notification is-danger is-light">
+              <ul role="alert">
+                {errors.map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+              </ul>
             </div>
           )}
-        </div>
-      )}
+          {saved && <div className="notification is-success is-light">Your keys were saved.</div>}
 
-      <form onSubmit={onSubmit} className="space-y-3" autoComplete="off" noValidate>
-        <div>
-          <label htmlFor="plaid-environment" className="block text-sm font-medium">Environment</label>
-          <select
-            id="plaid-environment"
-            value={currentEnvironment}
-            onChange={(e) => setEnvironment(e.target.value)}
-            className="border rounded p-1"
-          >
-            <option value="sandbox">sandbox</option>
-            <option value="production">production</option>
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="plaid-client-id" className="block text-sm font-medium">Client ID</label>
-          <input id="plaid-client-id" ref={clientIdRef} type="text" autoComplete="off" className="border rounded p-1 w-full" />
-        </div>
-
-        <div>
-          <label htmlFor="plaid-secret" className="block text-sm font-medium">
-            {configured?.has_secret ? UPDATE_SECRET_LABEL : 'Secret'}
-          </label>
-          <input id="plaid-secret" ref={secretRef} type="password" autoComplete="new-password" className="border rounded p-1 w-full" />
-        </div>
-
-        <div>
-          <label htmlFor="plaid-redirect-uri" className="block text-sm font-medium">OAuth redirect URI (optional)</label>
-          <input
-            id="plaid-redirect-uri"
-            type="text"
-            inputMode="url"
-            value={currentRedirect}
-            onChange={(e) => setRedirectUri(e.target.value)}
-            className="border rounded p-1 w-full"
-          />
-        </div>
-
-        {errors.length > 0 && (
-          <ul role="alert" className="text-sm text-red-700">
-            {errors.map((message) => (
-              <li key={message}>{message}</li>
-            ))}
-          </ul>
-        )}
-        {saved && <p className="text-sm text-green-700">Your keys were saved.</p>}
-
-        <button type="submit" disabled={saving} className="rounded bg-blue-600 px-3 py-1 text-white">
-          Save
-        </button>
-      </form>
-    </div>
+          <div className="field">
+            <div className="control">
+              <button type="submit" disabled={saving} className={`button is-primary${saving ? ' is-loading' : ''}`}>
+                Save
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
   );
 }
 
