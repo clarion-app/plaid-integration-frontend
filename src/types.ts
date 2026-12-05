@@ -65,6 +65,33 @@ export interface AccountType {
   disconnected: boolean;
 }
 
+/** Reasons beyond the stored ones that a link can show needs attention; `consent_expired` is derived from the consent date. */
+export type AttentionReason = 'keys_changed' | 'transactions_unavailable' | 'consent_expired';
+
+export type ConsentState = 'ok' | 'expiring_soon' | 'expired' | 'awaiting_check';
+export type InstitutionHealth = 'healthy' | 'degraded' | 'down';
+
+export interface ConnectionHealthType {
+  consent_expires_at: string | null;
+  consent_state: ConsentState | null;
+  consent_warning: boolean;
+  bank_last_success_at: string | null;
+  bank_last_failure_at: string | null;
+  bank_latest_failed: boolean | null;
+  stale: boolean | null;
+  checked_at: string | null;
+  problem: string | null;
+}
+
+export interface InstitutionType {
+  name: string | null;
+  website: string | null;
+  oauth: boolean | null;
+  health: InstitutionHealth | null;
+  health_checked_at: string | null;
+  problem_reported: boolean;
+}
+
 export interface ItemType {
   id: string;
   institution_name: string;
@@ -76,6 +103,8 @@ export interface ItemType {
   revoke_unconfirmed: boolean;
   last_success_at: string | null;
   last_attempt_at: string | null;
+  connection_health: ConnectionHealthType;
+  institution: InstitutionType | null;
   accounts: AccountType[];
 }
 
