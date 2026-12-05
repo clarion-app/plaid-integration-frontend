@@ -1,16 +1,17 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { PlaidLinkOnExit, PlaidLinkOnSuccess } from 'react-plaid-link';
 import {
   useCreateItemMutation,
   useGetCredentialsQuery,
   useGetItemsQuery,
+  useMarkRepairedMutation,
   useRefreshItemMutation,
 } from './plaidIntegrationApi';
 import { LinkButton } from './components/LinkButton';
 import { Money } from './components/Money';
 import { formatTimestamp } from './components/formatting';
-import type { AccountType, ItemStatus, ItemType } from './types';
+import type { AccountType, ItemStatus, ItemType, UpdateMode } from './types';
 
 const SETTINGS_PATH = '/clarion-app/plaid-integration/settings';
 
@@ -35,6 +36,7 @@ function AccountRow({ account }: { account: AccountType }) {
       <span>
         Available: <Money value={account.available_balance} currency={account.currency_code} />
       </span>
+      {account.closed && <span className="text-gray-600">Closed or no longer shared</span>}
     </li>
   );
 }
@@ -76,6 +78,92 @@ function RefreshControl({ item }: { item: ItemType }) {
   );
 }
 
+/** States in which the link's shared accounts may be changed (FR-034, R11). */
+const ACCOUNTS_UPDATABLE: ItemStatus[] = ['active', 'failed'];
+
+/**
+ * Repair (needs_attention) or Update accounts (active/failed): update-mode
+ * Link through LinkButton, then POST /items/{id}/repaired with the mode.
+ * keys_changed points to the settings instead; transactions_unavailable
+ * offers nothing here (removal is the only way out).
+ */
+function UpdateModeControls({ item }: { item: ItemType }) {
+  const [markRepaired] = useMarkRepairedMutation();
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const finish = useCallback(
+    async (mode: UpdateMode) => {
+      setNotice(null);
+      try {
+        await markRepaired({ id: item.id, mode }).unwrap();
+        setNotice(mode === 'repair' ? 'Repaired. Downloading resumes now.' : 'Accounts updated. Downloading now.');
+      } catch {
+        setNotice('Clarion could not record the change. Please try again.');
+      }
+    },
+    [item.id, markRepaired],
+  );
+
+  const onRepaired = useCallback<PlaidLinkOnSuccess>(() => {
+    void finish('repair');
+  }, [finish]);
+  const onAccountsUpdated = useCallback<PlaidLinkOnSuccess>(() => {
+    void finish('accounts');
+  }, [finish]);
+  const onExit = useCallback<PlaidLinkOnExit>(() => {
+    setNotice('Plaid Link closed before finishing.');
+  }, []);
+  const onTokenError = useCallback((message: string | null) => {
+    setNotice(message ?? 'Plaid could not be reached. Please try again in a few minutes.');
+  }, []);
+
+  let control: ReactNode = null;
+  if (item.status === 'needs_attention') {
+    if (item.attention_reason === 'keys_changed') {
+      control = (
+        <span>
+          Restore the original keys in <Link to={SETTINGS_PATH}>Plaid settings</Link>, or remove this link.
+        </span>
+      );
+    } else if (item.attention_reason !== 'transactions_unavailable') {
+      control = (
+        <LinkButton
+          label="Repair"
+          mode="repair"
+          itemId={item.id}
+          className="rounded border px-2 py-1"
+          onSuccess={onRepaired}
+          onExit={onExit}
+          onTokenError={onTokenError}
+        />
+      );
+    }
+  } else if (ACCOUNTS_UPDATABLE.includes(item.status)) {
+    control = (
+      <LinkButton
+        label="Update accounts"
+        mode="accounts"
+        itemId={item.id}
+        className="rounded border px-2 py-1"
+        onSuccess={onAccountsUpdated}
+        onExit={onExit}
+        onTokenError={onTokenError}
+      />
+    );
+  }
+
+  if (control === null && notice === null) {
+    return null;
+  }
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 text-sm">
+      {control}
+      {notice && <span>{notice}</span>}
+    </div>
+  );
+}
+
 function ItemCard({ item }: { item: ItemType }) {
   return (
     <li className="rounded border p-3" data-testid={`item-${item.id}`}>
@@ -85,7 +173,11 @@ function ItemCard({ item }: { item: ItemType }) {
         <span className="text-sm text-gray-600">Last updated: {formatTimestamp(item.last_success_at)}</span>
       </div>
       {item.message && <p className="text-sm text-red-700">{item.message}</p>}
+      {item.no_transactions_reported && (
+        <p className="text-sm text-gray-600">No transactions were reported for these accounts.</p>
+      )}
       <RefreshControl item={item} />
+      <UpdateModeControls item={item} />
       <ul className="mt-2">
         {item.accounts.map((account) => (
           <AccountRow key={account.id} account={account} />

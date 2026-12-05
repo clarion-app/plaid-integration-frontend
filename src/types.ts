@@ -26,7 +26,16 @@ export interface LinkTokenType {
 
 export interface CreateLinkTokenPayload {
   item_id?: string | null;
-  mode?: 'repair' | 'accounts';
+  mode?: UpdateMode;
+}
+
+/** Which update-mode flow Link ran for an existing link (contracts/api.md). */
+export type UpdateMode = 'repair' | 'accounts';
+
+/** POST /items/{id}/repaired: body {mode}. */
+export interface MarkRepairedPayload {
+  id: string;
+  mode: UpdateMode;
 }
 
 export interface CreateItemPayload {

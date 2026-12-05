@@ -1,24 +1,68 @@
 import { useCallback, useEffect, useState } from 'react';
 import { usePlaidLink, PlaidLinkOnExit, PlaidLinkOnSuccess } from 'react-plaid-link';
 import { useCreateLinkTokenMutation } from '../plaidIntegrationApi';
+import type { UpdateMode } from '../types';
 
-/** Where the OAuth return route finds the link token to resume (research R9). */
+/** Where the OAuth return route finds the Link session to resume (research R9). */
 export const LINK_CONTEXT_KEY = 'clarion-app.plaid-integration.link';
+
+/** A new link, or one of the two update-mode flows on an existing link. */
+export type LinkMode = 'link' | UpdateMode;
+
+/**
+ * What the OAuth return route needs to finish the same flow: the short-lived
+ * link token, the mode and, in update mode, the link's id. Never an access
+ * token.
+ */
+export interface LinkContext {
+  link_token: string;
+  mode: LinkMode;
+  item_id?: string;
+}
+
+/** The stored context, or null when there is none or it is malformed. */
+export function readLinkContext(): LinkContext | null {
+  try {
+    const raw = sessionStorage.getItem(LINK_CONTEXT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LinkContext>;
+    if (typeof parsed.link_token !== 'string' || parsed.link_token === '') return null;
+    const mode: LinkMode = parsed.mode === 'repair' || parsed.mode === 'accounts' ? parsed.mode : 'link';
+    if (mode !== 'link' && (typeof parsed.item_id !== 'string' || parsed.item_id === '')) return null;
+    return mode === 'link' ? { link_token: parsed.link_token, mode } : { link_token: parsed.link_token, mode, item_id: parsed.item_id };
+  } catch {
+    return null;
+  }
+}
 
 export interface LinkButtonProps {
   label?: string;
+  /** 'link' (default) for a new link; 'repair' or 'accounts' need itemId. */
+  mode?: LinkMode;
+  itemId?: string;
+  className?: string;
   onSuccess: PlaidLinkOnSuccess;
   /** Link closed without linking: `error` is null when the user cancelled. */
   onExit: PlaidLinkOnExit;
-  onTokenError?: () => void;
+  /** The link token could not be made; `message` is the server's plain explanation, if any. */
+  onTokenError?: (message: string | null) => void;
 }
 
 /**
- * Fetches a link token (POST /link-token) and opens Plaid Link with it.
- * Only the short-lived link token is kept in sessionStorage, for the OAuth
- * return route; never an access token.
+ * Fetches a link token (POST /link-token, with {item_id, mode} in update
+ * mode) and opens Plaid Link with it. Before open() it stores the Link
+ * context in sessionStorage for the OAuth return route; the context is
+ * removed when Link finishes either way. Never an access token.
  */
-export function LinkButton({ label = 'Link an institution', onSuccess, onExit, onTokenError }: LinkButtonProps) {
+export function LinkButton({
+  label = 'Link an institution',
+  mode = 'link',
+  itemId,
+  className = 'rounded bg-blue-600 px-3 py-1 text-white',
+  onSuccess,
+  onExit,
+  onTokenError,
+}: LinkButtonProps) {
   const [createLinkToken, { isLoading }] = useCreateLinkTokenMutation();
   const [token, setToken] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
@@ -53,16 +97,19 @@ export function LinkButton({ label = 'Link an institution', onSuccess, onExit, o
   async function start() {
     setOpened(false);
     try {
-      const result = await createLinkToken().unwrap();
-      sessionStorage.setItem(LINK_CONTEXT_KEY, JSON.stringify({ link_token: result.link_token, mode: 'link' }));
+      const result = await (mode === 'link' ? createLinkToken() : createLinkToken({ item_id: itemId, mode })).unwrap();
+      const context: LinkContext =
+        mode === 'link' ? { link_token: result.link_token, mode } : { link_token: result.link_token, mode, item_id: itemId };
+      sessionStorage.setItem(LINK_CONTEXT_KEY, JSON.stringify(context));
       setToken(result.link_token);
-    } catch {
-      onTokenError?.();
+    } catch (error) {
+      const message = (error as { data?: { message?: unknown } })?.data?.message;
+      onTokenError?.(typeof message === 'string' && message !== '' ? message : null);
     }
   }
 
   return (
-    <button type="button" onClick={start} disabled={isLoading} className="rounded bg-blue-600 px-3 py-1 text-white">
+    <button type="button" onClick={start} disabled={isLoading} className={className}>
       {label}
     </button>
   );

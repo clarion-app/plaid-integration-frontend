@@ -7,6 +7,7 @@ import type {
   CredentialsType,
   ItemType,
   LinkTokenType,
+  MarkRepairedPayload,
   RefreshResultType,
   SaveCredentialsPayload,
   TransactionPageType,
@@ -62,6 +63,12 @@ export const plaidIntegrationApi = createApi({
       invalidatesTags: ['Items'],
     }),
 
+    markRepaired: build.mutation<ItemType, MarkRepairedPayload>({
+      query: ({ id, mode }) => ({ url: `/items/${encodeURIComponent(id)}/repaired`, method: 'POST', body: { mode } }),
+      transformResponse: (response: { data: ItemType }) => response.data,
+      invalidatesTags: ['Items'],
+    }),
+
     getTransactions: build.query<TransactionPageType, TransactionQueryArgs | void>({
       query: (args) => ({ url: '/transactions', params: args ?? {} }),
       providesTags: ['Transactions'],
@@ -77,5 +84,6 @@ export const {
   useCreateItemMutation,
   useGetItemsQuery,
   useRefreshItemMutation,
+  useMarkRepairedMutation,
   useGetTransactionsQuery,
 } = plaidIntegrationApi;

@@ -1,38 +1,42 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePlaidLink } from 'react-plaid-link';
-import { useCreateItemMutation } from './plaidIntegrationApi';
-import { LINK_CONTEXT_KEY } from './components/LinkButton';
+import { useCreateItemMutation, useMarkRepairedMutation } from './plaidIntegrationApi';
+import { LINK_CONTEXT_KEY, readLinkContext, type LinkContext } from './components/LinkButton';
 
 const LINKS_PATH = '/clarion-app/plaid-integration/links';
 
-function storedLinkToken(): string | null {
-  try {
-    const raw = sessionStorage.getItem(LINK_CONTEXT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { link_token?: unknown };
-    return typeof parsed.link_token === 'string' && parsed.link_token !== '' ? parsed.link_token : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Where an OAuth institution sends the user back (research R9). Re-opens
- * Link with the link token LinkButton kept in sessionStorage and
- * receivedRedirectUri. Minimal version (T043): a new link only; repair and
- * update-accounts resumes come in T071. Route element: takes no props.
+ * Link with the link token LinkButton stored in sessionStorage and
+ * receivedRedirectUri = this page's full address, then finishes the stored
+ * flow: a new link posts /items; a repair or account update posts
+ * /items/{id}/repaired with its mode. The stored context is removed when
+ * Link finishes either way. Route element: takes no props.
  */
 export function OAuthReturn() {
-  const [token] = useState<string | null>(() => storedLinkToken());
+  const [context] = useState<LinkContext | null>(() => readLinkContext());
   const [createItem] = useCreateItemMutation();
+  const [markRepaired] = useMarkRepairedMutation();
   const [outcome, setOutcome] = useState<string | null>(null);
+  const token = context?.link_token ?? null;
 
   const { open, ready } = usePlaidLink({
     token,
     receivedRedirectUri: token ? window.location.href : undefined,
     onSuccess: async (publicToken, metadata) => {
       sessionStorage.removeItem(LINK_CONTEXT_KEY);
+
+      if (context && context.mode !== 'link' && context.item_id) {
+        try {
+          await markRepaired({ id: context.item_id, mode: context.mode }).unwrap();
+          setOutcome(context.mode === 'repair' ? 'Repaired. Downloading resumes now.' : 'Accounts updated. Downloading now.');
+        } catch {
+          setOutcome('Clarion could not record the change. Please try again from the linked accounts page.');
+        }
+        return;
+      }
+
       try {
         await createItem({
           public_token: publicToken,
@@ -47,7 +51,7 @@ export function OAuthReturn() {
     },
     onExit: () => {
       sessionStorage.removeItem(LINK_CONTEXT_KEY);
-      setOutcome('Linking did not complete.');
+      setOutcome('Plaid Link closed before finishing.');
     },
   });
 
@@ -59,7 +63,7 @@ export function OAuthReturn() {
     <div className="p-4">
       <h1 className="text-2xl font-bold mb-3">Returning from your bank</h1>
       {!token && <p>Nothing to resume. Start linking from the linked accounts page.</p>}
-      {token && !outcome && <p>Finishing the link…</p>}
+      {token && !outcome && <p>Finishing…</p>}
       {outcome && <p role="status">{outcome}</p>}
       <p className="mt-3">
         <Link to={LINKS_PATH}>Back to linked accounts</Link>
