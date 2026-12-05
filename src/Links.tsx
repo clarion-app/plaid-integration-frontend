@@ -1,7 +1,12 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { PlaidLinkOnExit, PlaidLinkOnSuccess } from 'react-plaid-link';
-import { useCreateItemMutation, useGetCredentialsQuery, useGetItemsQuery } from './plaidIntegrationApi';
+import {
+  useCreateItemMutation,
+  useGetCredentialsQuery,
+  useGetItemsQuery,
+  useRefreshItemMutation,
+} from './plaidIntegrationApi';
 import { LinkButton } from './components/LinkButton';
 import { Money } from './components/Money';
 import { formatTimestamp } from './components/formatting';
@@ -34,6 +39,43 @@ function AccountRow({ account }: { account: AccountType }) {
   );
 }
 
+/** States a download cannot be requested in (contracts/api.md §POST /items/{id}/refresh). */
+const UNREFRESHABLE: ItemStatus[] = ['needs_attention', 'removing', 'disconnected'];
+
+function RefreshControl({ item }: { item: ItemType }) {
+  const [refreshItem, { isLoading }] = useRefreshItemMutation();
+  const [notice, setNotice] = useState<string | null>(null);
+
+  if (UNREFRESHABLE.includes(item.status)) {
+    return null;
+  }
+
+  const onRefresh = async () => {
+    setNotice(null);
+    try {
+      const result = await refreshItem(item.id).unwrap();
+      if (!result.queued) {
+        setNotice('Already downloading.');
+      }
+    } catch {
+      setNotice('The download could not be started. Please try again.');
+    }
+  };
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 text-sm">
+      {item.syncing ? (
+        <span role="status">Downloading…</span>
+      ) : (
+        <button type="button" className="rounded border px-2 py-1" onClick={onRefresh} disabled={isLoading}>
+          Refresh now
+        </button>
+      )}
+      {notice && <span>{notice}</span>}
+    </div>
+  );
+}
+
 function ItemCard({ item }: { item: ItemType }) {
   return (
     <li className="rounded border p-3" data-testid={`item-${item.id}`}>
@@ -43,6 +85,7 @@ function ItemCard({ item }: { item: ItemType }) {
         <span className="text-sm text-gray-600">Last updated: {formatTimestamp(item.last_success_at)}</span>
       </div>
       {item.message && <p className="text-sm text-red-700">{item.message}</p>}
+      <RefreshControl item={item} />
       <ul className="mt-2">
         {item.accounts.map((account) => (
           <AccountRow key={account.id} account={account} />

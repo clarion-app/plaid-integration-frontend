@@ -7,6 +7,7 @@ import type {
   CredentialsType,
   ItemType,
   LinkTokenType,
+  RefreshResultType,
   SaveCredentialsPayload,
   TransactionPageType,
   TransactionQueryArgs,
@@ -56,6 +57,11 @@ export const plaidIntegrationApi = createApi({
       providesTags: ['Items'],
     }),
 
+    refreshItem: build.mutation<RefreshResultType, string>({
+      query: (id) => ({ url: `/items/${encodeURIComponent(id)}/refresh`, method: 'POST' }),
+      invalidatesTags: ['Items'],
+    }),
+
     getTransactions: build.query<TransactionPageType, TransactionQueryArgs | void>({
       query: (args) => ({ url: '/transactions', params: args ?? {} }),
       providesTags: ['Transactions'],
@@ -70,5 +76,6 @@ export const {
   useCreateLinkTokenMutation,
   useCreateItemMutation,
   useGetItemsQuery,
+  useRefreshItemMutation,
   useGetTransactionsQuery,
 } = plaidIntegrationApi;

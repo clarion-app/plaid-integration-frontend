@@ -66,6 +66,9 @@ export interface ItemType {
   accounts: AccountType[];
 }
 
+/** POST /items/{id}/refresh (202). */
+export type RefreshResultType = { queued: true } | { queued: false; reason: 'already_syncing' };
+
 /** The broadcast payload: the Item resource without accounts. */
 export type ItemStatusType = Omit<ItemType, 'accounts'>;
 
