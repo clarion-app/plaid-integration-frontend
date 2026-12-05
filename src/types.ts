@@ -57,6 +57,10 @@ export interface AccountType {
   current_balance: string | null;
   available_balance: string | null;
   balance_updated_at: string | null;
+  /** Credit accounts with a limit only; otherwise null. */
+  credit_limit: string | null;
+  /** Integer percent as the server computed it (uncapped); null without a limit or balance. */
+  credit_utilization: number | null;
   closed: boolean;
   disconnected: boolean;
 }
@@ -87,6 +91,38 @@ export type RefreshResultType = { queued: true } | { queued: false; reason: 'alr
 /** The broadcast payload: the Item resource without accounts. */
 export type ItemStatusType = Omit<ItemType, 'accounts'>;
 
+export type PaymentChannel = 'online' | 'in_store' | 'other';
+
+export interface TransactionLocation {
+  address: string | null;
+  city: string | null;
+  region: string | null;
+  postal_code: string | null;
+  country: string | null;
+  store_number: string | null;
+  lat: string | null;
+  lon: string | null;
+}
+
+export interface PaymentMeta {
+  reference_number: string | null;
+  ppd_id: string | null;
+  payee: string | null;
+  payer: string | null;
+  by_order_of: string | null;
+  payment_method: string | null;
+  payment_processor: string | null;
+  reason: string | null;
+}
+
+export interface Counterparty {
+  name: string;
+  type: string | null;
+  website: string | null;
+  entity_id: string | null;
+  confidence_level: string | null;
+}
+
 export interface TransactionType {
   id: string;
   account_id: string;
@@ -100,6 +136,19 @@ export interface TransactionType {
   currency_code: string | null;
   category_primary: string | null;
   category_detailed: string | null;
+  payment_channel: PaymentChannel | null;
+  merchant_website: string | null;
+  merchant_entity_id: string | null;
+  category_confidence: string | null;
+  /** ISO 8601 UTC, or null when Plaid supplied no time. */
+  transaction_datetime: string | null;
+  authorized_datetime: string | null;
+  check_number: string | null;
+  account_owner: string | null;
+  original_description: string | null;
+  location: TransactionLocation;
+  payment_meta: PaymentMeta;
+  counterparties: Counterparty[];
   pending: boolean;
   account_disconnected: boolean;
 }
@@ -119,6 +168,7 @@ export interface TransactionQueryArgs {
   min_amount?: string;
   max_amount?: string;
   q?: string;
+  payment_channel?: PaymentChannel;
   page?: number;
   per_page?: number;
 }
