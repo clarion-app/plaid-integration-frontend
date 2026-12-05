@@ -76,4 +76,30 @@ describe('Links via its declared route', () => {
     expect(checking.queryByText(/Limit/)).not.toBeInTheDocument();
     expect(checking.queryByText(/Utilisation/)).not.toBeInTheDocument();
   });
+
+  it('shows the expiry warning and Repair of a seeded expiring link when mounted with no props', async () => {
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            institution_name: 'Expiring Platypus Bank',
+            connection_health: {
+              ...fixtures.item().connection_health,
+              consent_expires_at: '2026-12-10T12:00:00Z',
+              consent_state: 'expiring_soon',
+              consent_warning: true,
+              checked_at: '2026-12-05T09:00:00Z',
+            },
+          }),
+        ],
+      },
+    });
+
+    renderAtRoute(<Links />, PATH);
+
+    expect(await screen.findByText(/Access to Expiring Platypus Bank expires on .*Use Repair to renew it before downloads stop/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^repair$/i })).toBeInTheDocument();
+  });
 });

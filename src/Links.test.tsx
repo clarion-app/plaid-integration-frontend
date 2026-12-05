@@ -642,4 +642,206 @@ describe('Links', () => {
       expect(document.body.textContent ?? '').not.toMatch(/null|undefined|NaN/);
     });
   });
+
+  describe('connection health: consent expiry (FR-004, FR-007 to FR-011)', () => {
+    const ITEM_ID = 'item-uuid-1';
+    const REPAIRED = `/items/${ITEM_ID}/repaired`;
+    const REPAIR_TOKEN = 'link-sandbox-fixture-renew';
+    const EXPIRES = '2026-12-10T12:00:00Z';
+    const EXPIRY_DATE = new Date(EXPIRES).toLocaleDateString();
+    const EXPIRED_MESSAGE = "Your permission to share this institution's data has expired. Use Repair to renew it.";
+    const LOGIN_MESSAGE = 'Your institution needs you to sign in again. Use Repair to reconnect this link.';
+
+    const health = (overrides: Record<string, unknown>) => ({
+      consent_expires_at: EXPIRES,
+      consent_state: 'ok',
+      consent_warning: false,
+      bank_last_success_at: null,
+      bank_last_failure_at: null,
+      bank_latest_failed: null,
+      stale: null,
+      checked_at: '2026-12-05T09:00:00Z',
+      problem: null,
+      ...overrides,
+    });
+
+    const expiring = (extra: Record<string, unknown> = {}) =>
+      fixtures.item({ connection_health: health({ consent_state: 'expiring_soon', consent_warning: true }), ...extra });
+
+    function card() {
+      return within(screen.getByTestId(`item-${ITEM_ID}`));
+    }
+
+    const WARNING = /expires on .*Use Repair to renew it before downloads stop/;
+
+    it.each(['active', 'failed', 'syncing_history'])(
+      'an expiring %s link shows the warning with the local date and a Repair button',
+      async (status) => {
+        withKeys([expiring({ status })]);
+
+        renderAtRoute(<Links />, PATH);
+
+        const warning = await screen.findByText(WARNING);
+        expect(warning).toHaveTextContent(`Access to First Platypus Bank expires on ${EXPIRY_DATE}. Use Repair to renew it before downloads stop.`);
+        expect(card().getByRole('button', { name: /^repair$/i })).toBeInTheDocument();
+        if (status !== 'syncing_history') {
+          expect(card().getByRole('button', { name: /update accounts/i }), 'Repair replaces nothing').toBeInTheDocument();
+        }
+      },
+    );
+
+    it('the Repair on an expiring active link opens update-mode Link in repair mode', async () => {
+      withKeys([expiring()]);
+      fakeBackend.on('POST', '/link-token', { status: 200, data: { link_token: REPAIR_TOKEN, expiration: '2026-12-04T14:00:00Z' } });
+
+      renderAtRoute(<Links />, PATH);
+      await userEvent.setup().click(await screen.findByRole('button', { name: /^repair$/i }));
+      await waitFor(() => expect(plaidLink.opened).toContain(REPAIR_TOKEN));
+
+      expect(fakeBackend.calls('POST', '/link-token')[0].body).toEqual({ item_id: ITEM_ID, mode: 'repair' });
+    });
+
+    it('an expired overlay shows its message, the expiry as information, and a single Repair', async () => {
+      withKeys([
+        fixtures.item({
+          status: 'needs_attention',
+          attention_reason: 'consent_expired',
+          message: EXPIRED_MESSAGE,
+          connection_health: health({ consent_state: 'expired' }),
+        }),
+      ]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(EXPIRED_MESSAGE)).toBeInTheDocument();
+      expect(card().getAllByRole('button', { name: /^repair$/i })).toHaveLength(1);
+      expect(card().getByText(`Access expired on ${EXPIRY_DATE}.`)).toBeInTheDocument();
+      expect(card().queryByText(WARNING)).not.toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /update accounts/i })).not.toBeInTheDocument();
+    });
+
+    it('a needs_attention link that is also expiring has a single Repair and the date as information only', async () => {
+      withKeys([
+        fixtures.item({
+          status: 'needs_attention',
+          attention_reason: 'ITEM_LOGIN_REQUIRED',
+          message: LOGIN_MESSAGE,
+          connection_health: health({ consent_state: 'expiring_soon', consent_warning: false }),
+        }),
+      ]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(LOGIN_MESSAGE)).toBeInTheDocument();
+      expect(card().getAllByRole('button', { name: /^repair$/i })).toHaveLength(1);
+      expect(card().getByText(`Access expires on ${EXPIRY_DATE}.`)).toBeInTheDocument();
+      expect(card().queryByText(WARNING)).not.toBeInTheDocument();
+    });
+
+    it('a consent that is fine shows the expiry as information, no warning and no Repair', async () => {
+      withKeys([fixtures.item({ connection_health: health({ consent_state: 'ok' }) })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(`Access expires on ${EXPIRY_DATE}.`)).toBeInTheDocument();
+      expect(card().queryByText(WARNING)).not.toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /^repair$/i })).not.toBeInTheDocument();
+    });
+
+    it('awaiting_check says only that the new date is not yet confirmed, with no time promise', async () => {
+      withKeys([fixtures.item({ connection_health: health({ consent_state: 'awaiting_check' }) })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      const text = await screen.findByText('Repaired. Clarion has not yet confirmed the new expiry date with Plaid.');
+      expect(text).toBeInTheDocument();
+      expect(card().queryByText(/shortly/i)).not.toBeInTheDocument();
+      expect(card().queryByText(WARNING)).not.toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /^repair$/i })).not.toBeInTheDocument();
+    });
+
+    it('a muted line shows the health problem exactly as sent, as text', async () => {
+      const problem = 'Clarion could not reach Plaid to check this connection. It will check again later.';
+      withKeys([fixtures.item({ connection_health: health({ consent_state: 'ok', problem: `${problem} <b>x</b>` }) })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(`${problem} <b>x</b>`)).toBeInTheDocument();
+      expect(card().queryByText('x', { selector: 'b' })).not.toBeInTheDocument();
+    });
+
+    it.each(['removing', 'disconnected'])('a %s link shows no expiry, no warning and no Repair', async (status) => {
+      withKeys([
+        fixtures.item({
+          status,
+          connection_health: health({ consent_state: null, consent_warning: false, checked_at: null }),
+        }),
+      ]);
+
+      renderAtRoute(<Links />, PATH);
+
+      await screen.findByTestId(`item-${ITEM_ID}`);
+      expect(card().queryByText(WARNING)).not.toBeInTheDocument();
+      expect(card().queryByText(/Access (expires|expired)/)).not.toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /^repair$/i })).not.toBeInTheDocument();
+    });
+
+    it('null health fields render nothing for them and never print null', async () => {
+      withKeys([fixtures.item()]);
+
+      renderAtRoute(<Links />, PATH);
+
+      await screen.findByTestId(`item-${ITEM_ID}`);
+      expect(card().queryByText(/Access (expires|expired)/)).not.toBeInTheDocument();
+      expect(card().queryByText(/Repaired\./)).not.toBeInTheDocument();
+      expect(card().queryByText(WARNING)).not.toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /^repair$/i })).not.toBeInTheDocument();
+      expect(document.body.textContent ?? '').not.toMatch(/null|undefined|NaN/);
+    });
+
+    describe('the notice after a completed repair (F16)', () => {
+      async function repairAndFinish(item: Record<string, unknown>) {
+        withKeys([item]);
+        fakeBackend.on('POST', '/link-token', { status: 200, data: { link_token: REPAIR_TOKEN, expiration: '2026-12-04T14:00:00Z' } });
+        fakeBackend.on('POST', REPAIRED, { status: 200, data: { data: fixtures.item() } });
+
+        renderAtRoute(<Links />, PATH);
+        await userEvent.setup().click(await screen.findByRole('button', { name: /^repair$/i }));
+        await waitFor(() => expect(plaidLink.opened).toContain(REPAIR_TOKEN));
+        await act(async () => {
+          plaidLink.configs.get(REPAIR_TOKEN)!.onSuccess('public-sandbox-fixture-renew', successMetadata);
+        });
+        await waitFor(() => expect(fakeBackend.calls('POST', REPAIRED)).toHaveLength(1));
+      }
+
+      it('says Clarion will confirm the new expiry date for an active link', async () => {
+        await repairAndFinish(expiring());
+
+        expect(await screen.findByText('Repaired. Clarion will confirm the new expiry date with Plaid.')).toBeInTheDocument();
+        expect(screen.queryByText('Repaired. Downloading resumes now.')).not.toBeInTheDocument();
+      });
+
+      it('says the same for a link showing the consent_expired overlay', async () => {
+        await repairAndFinish(
+          fixtures.item({
+            status: 'needs_attention',
+            attention_reason: 'consent_expired',
+            message: EXPIRED_MESSAGE,
+            connection_health: health({ consent_state: 'expired' }),
+          }),
+        );
+
+        expect(await screen.findByText('Repaired. Clarion will confirm the new expiry date with Plaid.')).toBeInTheDocument();
+      });
+
+      it('still says downloading resumes for a link that needed a new sign-in', async () => {
+        await repairAndFinish(
+          fixtures.item({ status: 'needs_attention', attention_reason: 'ITEM_LOGIN_REQUIRED', message: LOGIN_MESSAGE }),
+        );
+
+        expect(await screen.findByText('Repaired. Downloading resumes now.')).toBeInTheDocument();
+        expect(screen.queryByText(/confirm the new expiry date/)).not.toBeInTheDocument();
+      });
+    });
+  });
 });

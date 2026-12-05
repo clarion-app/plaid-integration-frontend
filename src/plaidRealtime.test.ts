@@ -117,4 +117,21 @@ describe('plaidRealtime', () => {
 
     await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
   });
+
+  it('replaces the cached item\'s connection health with the broadcast one', async () => {
+    const handler = handlerFor(EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const awaiting = { ...fixtures.item().connection_health, consent_expires_at: '2026-12-08T00:00:00Z', consent_state: 'awaiting_check', checked_at: '2026-12-05T09:00:00Z' };
+    const store = await storeWithCachedItems([fixtures.item({ connection_health: awaiting })]);
+    expect(cachedItems(store)[0].connection_health.consent_state).toBe('awaiting_check');
+
+    const changed = { ...awaiting, consent_expires_at: '2027-03-05T00:00:00Z', consent_state: 'ok', checked_at: '2026-12-05T09:02:00Z', problem: null };
+    const { accounts: _omitted, ...payload } = fixtures.item({ connection_health: changed });
+    handler!.handler(payload, store.dispatch);
+
+    const [cached] = cachedItems(store);
+    expect(cached.connection_health).toEqual(changed);
+    expect(cached.accounts, 'the accounts the payload does not carry are kept').toHaveLength(1);
+    expect(fakeBackend.calls('GET', '/items'), 'no refetch for a health change').toHaveLength(1);
+  });
 });

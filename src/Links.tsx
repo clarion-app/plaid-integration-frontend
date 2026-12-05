@@ -107,8 +107,47 @@ function RefreshControl({ item }: { item: ItemType }) {
 /** States in which the link's shared accounts may be changed (FR-034, R11). */
 const ACCOUNTS_UPDATABLE: ItemStatus[] = ['active', 'failed'];
 
+/** States in which an expiring consent may be renewed with Repair. */
+const RENEWABLE: ItemStatus[] = ['active', 'failed', 'syncing_history'];
+
 /**
- * Repair (needs_attention) or Update accounts (active/failed): update-mode
+ * What the owner is told about a link's connection health. Shows only what
+ * the server reported: a null field renders nothing. Dates are the viewer's
+ * local date.
+ */
+function HealthPanel({ item }: { item: ItemType }) {
+  const health = item.connection_health;
+  const expiry = health.consent_expires_at === null ? null : new Date(health.consent_expires_at).toLocaleDateString();
+
+  let consent: ReactNode = null;
+  if (health.consent_state === 'awaiting_check') {
+    consent = <p className="is-size-7 mt-2">Repaired. Clarion has not yet confirmed the new expiry date with Plaid.</p>;
+  } else if (expiry !== null && health.consent_state === 'expiring_soon' && health.consent_warning) {
+    consent = (
+      <div className="notification is-warning is-light py-2 px-3 mt-3 mb-0 is-size-7">
+        Access to {item.institution_name} expires on {expiry}. Use Repair to renew it before downloads stop.
+      </div>
+    );
+  } else if (expiry !== null && (health.consent_state === 'expiring_soon' || health.consent_state === 'ok')) {
+    consent = <p className="is-size-7 has-text-grey mt-2">Access expires on {expiry}.</p>;
+  } else if (expiry !== null && health.consent_state === 'expired') {
+    consent = <p className="is-size-7 has-text-grey mt-2">Access expired on {expiry}.</p>;
+  }
+
+  if (consent === null && health.problem === null) {
+    return null;
+  }
+
+  return (
+    <>
+      {consent}
+      {health.problem !== null && <p className="is-size-7 has-text-grey mt-2">{health.problem}</p>}
+    </>
+  );
+}
+
+/**
+ * Repair (needs_attention, or an expiring consent) or Update accounts (active/failed): update-mode
  * Link through LinkButton, then POST /items/{id}/repaired with the mode.
  * keys_changed points to the settings instead; transactions_unavailable
  * offers nothing here (removal is the only way out).
@@ -120,14 +159,21 @@ function UpdateModeControls({ item }: { item: ItemType }) {
   const finish = useCallback(
     async (mode: UpdateMode) => {
       setNotice(null);
+      // Decided from the link as it was when repair began: the answer that
+      // follows changes its status.
+      const renewal = item.status !== 'needs_attention' || item.attention_reason === 'consent_expired';
       try {
         await markRepaired({ id: item.id, mode }).unwrap();
-        setNotice(mode === 'repair' ? 'Repaired. Downloading resumes now.' : 'Accounts updated. Downloading now.');
+        if (mode === 'repair') {
+          setNotice(renewal ? 'Repaired. Clarion will confirm the new expiry date with Plaid.' : 'Repaired. Downloading resumes now.');
+        } else {
+          setNotice('Accounts updated. Downloading now.');
+        }
       } catch {
         setNotice('Clarion could not record the change. Please try again.');
       }
     },
-    [item.id, markRepaired],
+    [item.id, item.status, item.attention_reason, markRepaired],
   );
 
   const onRepaired = useCallback<PlaidLinkOnSuccess>(() => {
@@ -164,17 +210,33 @@ function UpdateModeControls({ item }: { item: ItemType }) {
         />
       );
     }
-  } else if (ACCOUNTS_UPDATABLE.includes(item.status)) {
+  } else if (ACCOUNTS_UPDATABLE.includes(item.status) || item.connection_health.consent_warning) {
+    // Repair for an expiring consent replaces nothing: Update accounts stays.
     control = (
-      <LinkButton
-        label="Update accounts"
-        mode="accounts"
-        itemId={item.id}
-        className="button is-small is-light"
-        onSuccess={onAccountsUpdated}
-        onExit={onExit}
-        onTokenError={onTokenError}
-      />
+      <>
+        {item.connection_health.consent_warning && RENEWABLE.includes(item.status) && (
+          <LinkButton
+            label="Repair"
+            mode="repair"
+            itemId={item.id}
+            className="button is-small is-warning"
+            onSuccess={onRepaired}
+            onExit={onExit}
+            onTokenError={onTokenError}
+          />
+        )}
+        {ACCOUNTS_UPDATABLE.includes(item.status) && (
+          <LinkButton
+            label="Update accounts"
+            mode="accounts"
+            itemId={item.id}
+            className="button is-small is-light"
+            onSuccess={onAccountsUpdated}
+            onExit={onExit}
+            onTokenError={onTokenError}
+          />
+        )}
+      </>
     );
   }
 
@@ -227,6 +289,7 @@ function ItemCard({ item }: { item: ItemType }) {
       {item.no_transactions_reported && (
         <p className="is-size-7 has-text-grey mt-2">No transactions were reported for these accounts.</p>
       )}
+      <HealthPanel item={item} />
       {item.revoke_unconfirmed && <div className="notification is-warning is-light py-2 px-3 mt-3 mb-0 is-size-7">{REVOKE_UNCONFIRMED_NOTICE}</div>}
       <div className="is-flex is-flex-wrap-wrap is-align-items-center is-gap-2 mt-3">
         <RefreshControl item={item} />
