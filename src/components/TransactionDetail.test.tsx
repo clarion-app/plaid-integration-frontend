@@ -206,7 +206,10 @@ describe('TransactionDetail', () => {
         reference_number: url, ppd_id: url, payee: url, payer: url, by_order_of: url,
         payment_method: url, payment_processor: url, reason: url,
       },
-      counterparties: [{ name: url, type: url, website: url, entity_id: url, confidence_level: 'HIGH' }],
+      counterparties: [{ name: url, type: url, website: url, entity_id: url, confidence_level: 'HIGH', logo_url: url }],
+      // Addresses a server might send even though this API never serves them.
+      logo_url: url,
+      category_icon_url: url,
     }));
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
