@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -14,16 +14,22 @@ import userEvent from '@testing-library/user-event';
 const plaidLink = vi.hoisted(() => ({
   /** The options of the latest usePlaidLink call. */
   config: null as null | Record<string, any>,
+  /** The options of the latest usePlaidLink call made with each token (a screen may hold several Link hooks). */
+  configs: new Map<string, Record<string, any>>(),
   /** The token each open() call was made with. */
   opened: [] as Array<string | null>,
+  /** sessionStorage's link context at the moment each open() was called. */
+  contextAtOpen: [] as Array<string | null>,
 }));
 
 vi.mock('react-plaid-link', () => ({
   usePlaidLink: (config: Record<string, any>) => {
     plaidLink.config = config;
+    if (typeof config?.token === 'string') plaidLink.configs.set(config.token, config);
     return {
       open: () => {
         plaidLink.opened.push((config?.token as string | null) ?? null);
+        plaidLink.contextAtOpen.push(sessionStorage.getItem('clarion-app.plaid-integration.link'));
       },
       ready: Boolean(config?.token),
       error: null,
@@ -69,7 +75,9 @@ describe('Links', () => {
   beforeEach(() => {
     fakeBackend.reset();
     plaidLink.config = null;
+    plaidLink.configs.clear();
     plaidLink.opened = [];
+    plaidLink.contextAtOpen = [];
     sessionStorage.clear();
   });
 
@@ -236,6 +244,217 @@ describe('Links', () => {
       expect(text).toContain('2026');
       expect(text).not.toMatch(/last updated:?\s*never/i);
       expect(text).not.toMatch(/null|undefined|NaN|Invalid Date/);
+    });
+  });
+
+  describe('links that need attention, repair and update accounts (T068, FR-020 to FR-022, FR-031, FR-034)', () => {
+    const ITEM_ID = 'item-uuid-1';
+    const REPAIRED = `/items/${ITEM_ID}/repaired`;
+    const REPAIR_TOKEN = 'link-sandbox-fixture-repair';
+    const ACCOUNTS_TOKEN = 'link-sandbox-fixture-accounts';
+    const LINK_CONTEXT = 'clarion-app.plaid-integration.link';
+    const LOGIN_MESSAGE = 'Your institution needs you to sign in again to keep downloading.';
+    const KEYS_MESSAGE = 'This link was made with different Plaid keys. Restore the original keys or remove the link.';
+    const UNAVAILABLE_MESSAGE = 'This institution does not provide transaction history through Plaid.';
+
+    const needsLogin = { status: 'needs_attention', attention_reason: 'ITEM_LOGIN_REQUIRED', message: LOGIN_MESSAGE };
+    const keysChanged = { status: 'needs_attention', attention_reason: 'keys_changed', message: KEYS_MESSAGE };
+    const unavailable = { status: 'needs_attention', attention_reason: 'transactions_unavailable', message: UNAVAILABLE_MESSAGE };
+
+    function card() {
+      return within(screen.getByTestId(`item-${ITEM_ID}`));
+    }
+
+    /** Every value written to web storage during the test. */
+    function storageWrites(): string[] {
+      return [...setItem.mock.calls.map((call) => `${call[0]}=${call[1]}`)];
+    }
+
+    let setItem: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      setItem = vi.spyOn(Storage.prototype, 'setItem');
+      return () => setItem.mockRestore();
+    });
+
+    function expectNoAccessTokenStored() {
+      for (const write of storageWrites()) {
+        expect(write, 'no access token is ever written to storage').not.toMatch(/access-/i);
+        expect(write).not.toMatch(/access_token/i);
+      }
+      for (const store of [sessionStorage, localStorage]) {
+        for (let i = 0; i < store.length; i++) {
+          expect(store.getItem(store.key(i)!) ?? '').not.toMatch(/access-|access_token/i);
+        }
+      }
+    }
+
+    it('a needs_attention link shows its message and "Repair", which opens update-mode Link and posts /repaired', async () => {
+      withKeys([fixtures.item(needsLogin)]);
+      fakeBackend.on('POST', '/link-token', { status: 200, data: { link_token: REPAIR_TOKEN, expiration: '2026-12-04T14:00:00Z' } });
+      fakeBackend.on('POST', REPAIRED, { status: 200, data: { data: fixtures.item() } });
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(LOGIN_MESSAGE)).toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /refresh now/i })).not.toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /update accounts/i }), 'accounts can be changed only on a working link').not.toBeInTheDocument();
+
+      await userEvent.setup().click(card().getByRole('button', { name: /^repair$/i }));
+      await waitFor(() => expect(plaidLink.opened).toContain(REPAIR_TOKEN));
+
+      expect(fakeBackend.calls('POST', '/link-token')).toHaveLength(1);
+      expect(fakeBackend.calls('POST', '/link-token')[0].body).toEqual({ item_id: ITEM_ID, mode: 'repair' });
+
+      // The context the OAuth return route resumes from was stored before Link opened.
+      const atOpen = plaidLink.contextAtOpen[plaidLink.opened.indexOf(REPAIR_TOKEN)];
+      expect(atOpen, 'LinkButton stores the link context before open()').not.toBeNull();
+      expect(JSON.parse(atOpen!)).toEqual(expect.objectContaining({ link_token: REPAIR_TOKEN, mode: 'repair', item_id: ITEM_ID }));
+
+      await act(async () => {
+        plaidLink.configs.get(REPAIR_TOKEN)!.onSuccess('public-sandbox-fixture-repair', successMetadata);
+      });
+
+      await waitFor(() => expect(fakeBackend.calls('POST', REPAIRED)).toHaveLength(1));
+      expect(fakeBackend.calls('POST', REPAIRED)[0].body).toEqual({ mode: 'repair' });
+      expect(fakeBackend.calls('POST', '/items'), 'a repair never creates a new link').toHaveLength(0);
+      expect(sessionStorage.getItem(LINK_CONTEXT), 'the context is cleared once Link has finished').toBeNull();
+      expectNoAccessTokenStored();
+    });
+
+    it('a keys_changed link points to the settings instead of offering Repair', async () => {
+      withKeys([fixtures.item(keysChanged)]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(KEYS_MESSAGE)).toBeInTheDocument();
+      const settings = card().getByRole('link', { name: /settings/i });
+      expect(settings).toHaveAttribute('href', '/clarion-app/plaid-integration/settings');
+      expect(card().queryByRole('button', { name: /^repair$/i })).not.toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /refresh now/i })).not.toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /update accounts/i })).not.toBeInTheDocument();
+    });
+
+    it('a transactions_unavailable link shows its message and offers nothing but removal', async () => {
+      withKeys([fixtures.item(unavailable)]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(UNAVAILABLE_MESSAGE)).toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /^repair$/i })).not.toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /refresh now/i })).not.toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /update accounts/i })).not.toBeInTheDocument();
+      for (const button of card().queryAllByRole('button')) {
+        expect(button.textContent ?? '', 'the only action is Remove').toMatch(/remove/i);
+      }
+    });
+
+    it('no_transactions_reported explains the empty history', async () => {
+      withKeys([fixtures.item({ no_transactions_reported: true })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(/No transactions were reported for these accounts/i)).toBeInTheDocument();
+    });
+
+    it('a link with transactions does not say none were reported', async () => {
+      withKeys([fixtures.item({ no_transactions_reported: false })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('First Platypus Bank')).toBeInTheDocument();
+      expect(screen.queryByText(/No transactions were reported/i)).not.toBeInTheDocument();
+    });
+
+    it('an active link has "Update accounts", which opens account selection and posts /repaired; closed accounts are labelled', async () => {
+      withKeys([
+        fixtures.item({
+          accounts: [
+            fixtures.account(),
+            fixtures.account({ id: 'acc-uuid-2', name: 'Old Savings', mask: '1111', subtype: 'savings', closed: true }),
+          ],
+        }),
+      ]);
+      fakeBackend.on('POST', '/link-token', { status: 200, data: { link_token: ACCOUNTS_TOKEN, expiration: '2026-12-04T14:00:00Z' } });
+      fakeBackend.on('POST', REPAIRED, { status: 200, data: { data: fixtures.item() } });
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('Old Savings')).toBeInTheDocument();
+      expect(screen.getAllByText(/Closed or no longer shared/i), 'only the closed account is labelled').toHaveLength(1);
+      const closedRow = screen.getByText('Old Savings').closest('li')!;
+      expect(within(closedRow).getByText(/Closed or no longer shared/i)).toBeInTheDocument();
+      expect(card().queryByRole('button', { name: /^repair$/i })).not.toBeInTheDocument();
+
+      await userEvent.setup().click(card().getByRole('button', { name: /update accounts/i }));
+      await waitFor(() => expect(plaidLink.opened).toContain(ACCOUNTS_TOKEN));
+      expect(fakeBackend.calls('POST', '/link-token')[0].body).toEqual({ item_id: ITEM_ID, mode: 'accounts' });
+      const atOpen = plaidLink.contextAtOpen[plaidLink.opened.indexOf(ACCOUNTS_TOKEN)];
+      expect(JSON.parse(atOpen ?? '{}')).toEqual(expect.objectContaining({ link_token: ACCOUNTS_TOKEN, mode: 'accounts', item_id: ITEM_ID }));
+
+      await act(async () => {
+        plaidLink.configs.get(ACCOUNTS_TOKEN)!.onSuccess('public-sandbox-fixture-accounts', successMetadata);
+      });
+
+      await waitFor(() => expect(fakeBackend.calls('POST', REPAIRED)).toHaveLength(1));
+      expect(fakeBackend.calls('POST', REPAIRED)[0].body).toEqual({ mode: 'accounts' });
+      expect(fakeBackend.calls('POST', '/items')).toHaveLength(0);
+      expect(sessionStorage.getItem(LINK_CONTEXT)).toBeNull();
+      expectNoAccessTokenStored();
+    });
+
+    it('a failed link shows its last success time and its message', async () => {
+      withKeys([
+        fixtures.item({
+          status: 'failed',
+          message: 'Your institution is not responding right now. Clarion will try again shortly.',
+          last_success_at: '2026-12-02T07:15:00Z',
+        }),
+      ]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(/Your institution is not responding right now/)).toBeInTheDocument();
+      expect(card().getByText(/last updated/i).textContent).toContain(new Date('2026-12-02T07:15:00Z').toLocaleString());
+    });
+
+    const everyState: Array<[string, Record<string, unknown>]> = [
+      ['active', {}],
+      ['syncing_history', { status: 'syncing_history' }],
+      ['failed', { status: 'failed', message: 'Plaid had a temporary problem. Clarion will try again shortly.' }],
+      ['needs_attention (sign in)', needsLogin],
+      ['needs_attention (keys_changed)', keysChanged],
+      ['needs_attention (transactions_unavailable)', unavailable],
+    ];
+
+    it.each(everyState)('a %s link keeps its accounts and balances listed', async (_name, state) => {
+      withKeys([fixtures.item(state)]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('First Platypus Bank')).toBeInTheDocument();
+      expect(card().getByText('Checking')).toBeInTheDocument();
+      expect(card().getByText(/\$1,234\.56/)).toBeInTheDocument();
+      cleanup();
+    });
+
+    it.each([
+      ['active', true, {}],
+      ['syncing_history', false, { status: 'syncing_history' }],
+      ['needs_attention (sign in)', false, needsLogin],
+      ['needs_attention (keys_changed)', false, keysChanged],
+      ['needs_attention (transactions_unavailable)', false, unavailable],
+    ] as Array<[string, boolean, Record<string, unknown>]>)('"Update accounts" on a %s link: offered %s', async (_name, offered, state) => {
+      withKeys([fixtures.item(state)]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('First Platypus Bank')).toBeInTheDocument();
+      if (offered) {
+        expect(card().getByRole('button', { name: /update accounts/i })).toBeInTheDocument();
+      } else {
+        expect(card().queryByRole('button', { name: /update accounts/i })).not.toBeInTheDocument();
+      }
     });
   });
 });

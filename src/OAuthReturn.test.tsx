@@ -1,0 +1,163 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, waitFor } from '@testing-library/react';
+
+/**
+ * T068 — the OAuth return route resumes Link for a new link, a repair or an
+ * account update (research R9; FR-020, FR-034, SC-007). LinkButton stores
+ * the link context ({link_token, mode, item_id?}) in sessionStorage before
+ * open(); an OAuth institution then sends the browser to
+ * /clarion-app/plaid-integration/oauth-return, which re-opens Link with
+ * receivedRedirectUri and finishes the same way the Links screen would.
+ * Plaid Link is replaced by a mock of react-plaid-link's usePlaidLink.
+ */
+
+const plaidLink = vi.hoisted(() => ({
+  config: null as null | Record<string, any>,
+  opened: [] as Array<string | null>,
+}));
+
+vi.mock('react-plaid-link', () => ({
+  usePlaidLink: (config: Record<string, any>) => {
+    plaidLink.config = config;
+    return {
+      open: () => {
+        plaidLink.opened.push((config?.token as string | null) ?? null);
+      },
+      ready: Boolean(config?.token),
+      error: null,
+      exit: () => {},
+      submit: () => {},
+    };
+  },
+  PlaidLink: () => null,
+}));
+
+vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
+vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
+
+import { fakeBackend, fixtures } from './testing/fakeBackend';
+import { renderAtRoute } from './testing/renderWithStore';
+import { OAuthReturn } from './OAuthReturn';
+import { LINK_CONTEXT_KEY } from './components/LinkButton';
+
+const PATH = '/clarion-app/plaid-integration/oauth-return';
+const RETURN_URL = `${PATH}?oauth_state_id=fixture-state-1`;
+const TOKEN = 'link-sandbox-fixture-oauth';
+const ITEM_ID = 'item-uuid-1';
+
+const successMetadata = {
+  institution: { institution_id: 'ins_fixture_1', name: 'First Platypus Bank' },
+  accounts: [
+    { id: 'acc-1', name: 'Checking', mask: '0000', type: 'depository', subtype: 'checking', verification_status: null },
+  ],
+  link_session_id: 'link-session-fixture-1',
+  transfer_status: null,
+};
+
+let setItem: ReturnType<typeof vi.spyOn>;
+
+function storeContext(context: Record<string, unknown>) {
+  sessionStorage.setItem(LINK_CONTEXT_KEY, JSON.stringify(context));
+}
+
+async function resume() {
+  // The browser arrives at the OAuth return address.
+  window.history.pushState({}, '', RETURN_URL);
+  renderAtRoute(<OAuthReturn />, PATH, RETURN_URL);
+  await waitFor(() => expect(plaidLink.opened).toContain(TOKEN));
+  expect(plaidLink.config?.token).toBe(TOKEN);
+  expect(plaidLink.config?.receivedRedirectUri, 'Link resumes with the full return address').toBe(window.location.href);
+  expect(window.location.href).toContain('oauth_state_id=fixture-state-1');
+}
+
+async function succeed() {
+  await act(async () => {
+    plaidLink.config!.onSuccess('public-sandbox-fixture-oauth', successMetadata);
+  });
+}
+
+function expectNoAccessTokenStored() {
+  for (const call of setItem.mock.calls) {
+    expect(`${call[0]}=${call[1]}`, 'no access token is ever written to storage').not.toMatch(/access-|access_token/i);
+  }
+  for (const store of [sessionStorage, localStorage]) {
+    for (let i = 0; i < store.length; i++) {
+      expect(store.getItem(store.key(i)!) ?? '').not.toMatch(/access-|access_token/i);
+    }
+  }
+}
+
+describe('OAuthReturn', () => {
+  beforeEach(() => {
+    fakeBackend.reset();
+    plaidLink.config = null;
+    plaidLink.opened = [];
+    sessionStorage.clear();
+    localStorage.clear();
+    setItem = vi.spyOn(Storage.prototype, 'setItem');
+  });
+
+  afterEach(() => {
+    setItem.mockRestore();
+    window.history.pushState({}, '', '/');
+  });
+
+  it('a new link resumes Link with receivedRedirectUri, posts /items and clears the stored context', async () => {
+    storeContext({ link_token: TOKEN, mode: 'link' });
+    fakeBackend.on('POST', '/items', { status: 201, data: { data: fixtures.item({ status: 'syncing_history' }) } });
+
+    await resume();
+    await succeed();
+
+    await waitFor(() => expect(fakeBackend.calls('POST', '/items')).toHaveLength(1));
+    expect(fakeBackend.calls('POST', '/items')[0].body).toEqual({
+      public_token: 'public-sandbox-fixture-oauth',
+      institution: { id: 'ins_fixture_1', name: 'First Platypus Bank' },
+      accounts: [{ id: 'acc-1', mask: '0000', type: 'depository', subtype: 'checking' }],
+    });
+    expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)).toHaveLength(0);
+    expect(sessionStorage.getItem(LINK_CONTEXT_KEY)).toBeNull();
+    expectNoAccessTokenStored();
+  });
+
+  it('a repair resumes Link and posts /repaired for the stored link, not /items', async () => {
+    storeContext({ link_token: TOKEN, mode: 'repair', item_id: ITEM_ID });
+    fakeBackend.on('POST', `/items/${ITEM_ID}/repaired`, { status: 200, data: { data: fixtures.item() } });
+
+    await resume();
+    await succeed();
+
+    await waitFor(() => expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)).toHaveLength(1));
+    expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)[0].body).toEqual({ mode: 'repair' });
+    expect(fakeBackend.calls('POST', '/items'), 'a repair never creates a new link').toHaveLength(0);
+    expect(sessionStorage.getItem(LINK_CONTEXT_KEY)).toBeNull();
+    expectNoAccessTokenStored();
+  });
+
+  it('an account update resumes Link and posts /repaired with mode accounts', async () => {
+    storeContext({ link_token: TOKEN, mode: 'accounts', item_id: ITEM_ID });
+    fakeBackend.on('POST', `/items/${ITEM_ID}/repaired`, { status: 200, data: { data: fixtures.item() } });
+
+    await resume();
+    await succeed();
+
+    await waitFor(() => expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)).toHaveLength(1));
+    expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)[0].body).toEqual({ mode: 'accounts' });
+    expect(fakeBackend.calls('POST', '/items')).toHaveLength(0);
+    expect(sessionStorage.getItem(LINK_CONTEXT_KEY)).toBeNull();
+    expectNoAccessTokenStored();
+  });
+
+  it('cancelling Link on return clears the stored context and posts nothing', async () => {
+    storeContext({ link_token: TOKEN, mode: 'repair', item_id: ITEM_ID });
+
+    await resume();
+    await act(async () => {
+      plaidLink.config!.onExit(null, { institution: null, status: 'choose_device', link_session_id: 'link-session-fixture-1', request_id: 'req-fixture-1' });
+    });
+
+    expect(sessionStorage.getItem(LINK_CONTEXT_KEY)).toBeNull();
+    expect(fakeBackend.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+  });
+});
