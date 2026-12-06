@@ -12,10 +12,11 @@ import userEvent from '@testing-library/user-event';
 vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
 vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
 
-import { fakeBackend, fixtures } from './testing/fakeBackend';
+import { fakeBackend, fixtures, registeredChannelHandlers } from './testing/fakeBackend';
 import { renderAtRoute } from './testing/renderWithStore';
 import { Investments } from './Investments';
 import { RemoveLinkDialog } from './components/RemoveLinkDialog';
+import { PLAID_INVESTMENTS_EVENT } from './plaidRealtime';
 
 const PATH = '/clarion-app/plaid-integration/investments';
 
@@ -424,5 +425,25 @@ describe('Investments: transactions', () => {
     const card = await accountCard('Alpha Account');
     expect(await within(card).findByText('No investment transactions in this range.')).toBeInTheDocument();
     expect(within(card).getByText(/Holdings last updated/)).toBeInTheDocument();
+  });
+});
+
+describe('Investments: live updates (spec 145 US5)', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  it('refetches the open screen and shows the new holdings when PlaidInvestmentsChanged arrives', async () => {
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount({ name: 'Fixture Brokerage' })]));
+    const { store } = renderAtRoute(<Investments />, PATH);
+    await screen.findByText('Fixture Brokerage');
+    expect(listCalls(), 'premise: fetched once').toHaveLength(1);
+    const handler = registeredChannelHandlers.find((h) => h.event === PLAID_INVESTMENTS_EVENT);
+    expect(handler, 'a handler is registered for the event').toBeDefined();
+
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount({ name: 'Renamed Brokerage' })]));
+    handler!.handler({ item_id: 'item-uuid-1' }, store.dispatch);
+
+    await waitFor(() => expect(listCalls(), 'the list refetched').toHaveLength(2));
+    await screen.findByText('Renamed Brokerage');
+    expect(screen.queryByText('Fixture Brokerage')).not.toBeInTheDocument();
   });
 });

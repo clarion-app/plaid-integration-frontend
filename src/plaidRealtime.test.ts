@@ -18,6 +18,7 @@ import { createTestStore } from './testing/renderWithStore';
 import { plaidIntegrationApi } from './plaidIntegrationApi';
 import { PLAID_ACCOUNT_EVENT, PLAID_RECURRING_EVENT } from './plaidRealtime';
 import { PLAID_LIABILITIES_EVENT } from './plaidRealtime';
+import { PLAID_INVESTMENTS_EVENT } from './plaidRealtime';
 
 const EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidItemStatusChanged';
 
@@ -437,5 +438,69 @@ describe('plaidRealtime: PlaidLiabilitiesChanged (spec 144 US4.5, FC §Realtime)
     expect(cached.liabilities.state, 'the pushed fields were not merged').not.toBe('failed');
     expect(JSON.stringify(cachedItems(store))).not.toContain('surprise');
     expect(before, 'premise: the cache held a list before').toBeTruthy();
+  });
+});
+
+describe('plaidRealtime: PlaidInvestmentsChanged (spec 145 US5, FC §Realtime)', () => {
+  beforeEach(() => {
+    fakeBackend.reset();
+  });
+
+  /** A mounted Investments screen and a mounted Linked accounts screen: both queries are subscribed. */
+  async function storeWithSubscribedScreens() {
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: [fixtures.item()] } });
+    fakeBackend.on('GET', '/investments', { status: 200, data: fixtures.investmentsAnswer([fixtures.investmentAccount()]) });
+    const store = createTestStore();
+    await store.dispatch((plaidIntegrationApi.endpoints as any).getItems.initiate(undefined));
+    await store.dispatch((plaidIntegrationApi.endpoints as any).getInvestments.initiate(undefined));
+    return store;
+  }
+
+  it('is named by the event class and registers a handler on the user channel', () => {
+    expect(PLAID_INVESTMENTS_EVENT).toBe('.ClarionApp\\PlaidIntegration\\Events\\PlaidInvestmentsChanged');
+    expect(handlerFor(PLAID_INVESTMENTS_EVENT)).toBeDefined();
+  });
+
+  it('invalidates Investments and Items for a payload with a string item_id: each subscribed list refetches once', async () => {
+    const handler = handlerFor(PLAID_INVESTMENTS_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithSubscribedScreens();
+    expect(fakeBackend.calls('GET', '/items')).toHaveLength(1);
+    expect(fakeBackend.calls('GET', '/investments')).toHaveLength(1);
+
+    handler!.handler({ item_id: 'item-uuid-1' }, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/investments')).toHaveLength(2));
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fakeBackend.calls('GET', '/investments'), 'exactly one refetch of the screen').toHaveLength(2);
+    expect(fakeBackend.calls('GET', '/items'), 'exactly one refetch of the links').toHaveLength(2);
+  });
+
+  it('ignores a malformed payload', async () => {
+    const handler = handlerFor(PLAID_INVESTMENTS_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithSubscribedScreens();
+
+    handler!.handler({}, store.dispatch);
+    handler!.handler(null, store.dispatch);
+    handler!.handler({ item_id: 42 }, store.dispatch);
+    handler!.handler({ item_id: null }, store.dispatch);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(fakeBackend.calls('GET', '/investments'), 'no refetch of the screen').toHaveLength(1);
+    expect(fakeBackend.calls('GET', '/items'), 'no refetch of the links').toHaveLength(1);
+  });
+
+  it('ignores unknown fields: they are not merged into the cache', async () => {
+    const handler = handlerFor(PLAID_INVESTMENTS_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithSubscribedScreens();
+
+    handler!.handler({ item_id: 'item-uuid-1', holdings: [{ quantity: '1' }], surprise: true }, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/investments')).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(JSON.stringify(store.getState()[plaidIntegrationApi.reducerPath].queries)).not.toContain('surprise');
   });
 });
