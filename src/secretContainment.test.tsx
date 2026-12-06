@@ -25,6 +25,7 @@ import { renderAtRoute, TestStore } from './testing/renderWithStore';
 import { PlaidSettings } from './PlaidSettings';
 import { Links } from './Links';
 import { Transactions } from './Transactions';
+import { Recurring } from './Recurring';
 
 const PATH = '/clarion-app/plaid-integration/settings';
 const SENTINEL_SECRET = 'SENTINEL-PLAID-SECRET-137';
@@ -265,5 +266,104 @@ describe('secretContainment — the on-demand answers show only their message (s
       expect(html, `the DOM carries ${secretLike}`).not.toContain(secretLike);
     }
     expect(document.body.querySelector('b'), 'markup in an unexpected field is never rendered').toBeNull();
+  });
+});
+
+describe('secretContainment — the recurring screen shows only documented fields (spec 143)', () => {
+  const TOKEN = 'access-sandbox-SENTINEL-143';
+  const KEY = 'SENTINEL-PLAID-SECRET-143';
+  const SENTENCE = 'Clarion could not reach Plaid, so recurring payments could not be updated. Clarion will try again later.';
+  const RECURRING = '/clarion-app/plaid-integration/recurring';
+
+  // Unexpected fields on a stream and on a link, each carrying token-like text.
+  const leaky = {
+    transaction_ids: [TOKEN, `txn-${KEY}`],
+    plaid_stream_id: `STREAM-${TOKEN}`,
+    last_error_code: `CODE-${KEY}`,
+    error_message: `Plaid stand-in rejected the request made with secret ${KEY} and access_token ${TOKEN}.`,
+    display_message: `<b>${TOKEN}</b>`,
+    x_unknown_key: `${KEY}-${TOKEN}`,
+  };
+  const forbidden = [TOKEN, KEY, 'Plaid stand-in rejected', 'STREAM-', 'CODE-'];
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    sessionStorage.clear();
+    localStorage.clear();
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: [fixtures.item()] } });
+  });
+
+  const expectNothingLeaked = () => {
+    const html = document.body.innerHTML;
+    for (const text of forbidden) expect(html, `the DOM carries ${text}`).not.toContain(text);
+    expect(document.body.querySelector('b'), 'markup in an unexpected field is never rendered').toBeNull();
+  };
+
+  it('a list whose streams and link carry unexpected token-like fields renders none of them, and the link status holds only its message and times', async () => {
+    fakeBackend.on('GET', '/recurring', {
+      status: 200,
+      data: fixtures.recurringList(
+        [fixtures.recurringStream({ id: 'leaky-1', description: 'Leaky Gym', ...leaky })],
+        [fixtures.recurringLink({ state: 'failed', message: SENTENCE, ...leaky })],
+      ),
+    });
+
+    renderAtRoute(<Recurring />, RECURRING);
+
+    expect(await screen.findByText('Leaky Gym')).toBeInTheDocument();
+    const status = await screen.findByTestId('recurring-link-status');
+    const text = (status.textContent ?? '').replace(/\s+/g, ' ').trim();
+    expect(text).toContain(SENTENCE);
+    expect(text, 'the status is the institution, the sentence and the times, nothing else').toMatch(
+      new RegExp(`^First Platypus Bank${SENTENCE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}Last updated \\S[^]*$`),
+    );
+    expect(text.replace('First Platypus Bank', '').replace(SENTENCE, '')).toMatch(/^Last updated \d{1,2}\/\d{1,2}\/\d{4}\D+\d{1,2}:\d{2}:\d{2}\D*$/);
+    expectNothingLeaked();
+  });
+
+  it('a detail whose stream, transactions and link carry unexpected token-like fields renders none of them', async () => {
+    fakeBackend.on('GET', '/recurring', {
+      status: 200,
+      data: fixtures.recurringList([fixtures.recurringStream({ id: 'leaky-1', description: 'Leaky Gym' })]),
+    });
+    fakeBackend.on('GET', '/recurring/leaky-1', {
+      status: 200,
+      data: fixtures.recurringDetail(
+        { id: 'leaky-1', description: 'Leaky Gym', ...leaky },
+        [fixtures.transaction({ id: 'tx-leak-1', name: 'Gym Fee', ...leaky })],
+        { state: 'failed', message: SENTENCE, ...leaky },
+      ),
+    });
+
+    renderAtRoute(<Recurring />, RECURRING, `${RECURRING}?stream=leaky-1`);
+
+    const panel = await screen.findByTestId('recurring-detail');
+    await waitFor(() => expect(panel.textContent).toContain('Gym Fee'));
+    expect(panel.textContent).toContain(SENTENCE);
+    expectNothingLeaked();
+  });
+
+  it('the store may hold what the server sent, but nothing of it reaches storage or the console', async () => {
+    const calls: unknown[][] = [];
+    for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        calls.push(args);
+      });
+    }
+    fakeBackend.on('GET', '/recurring', {
+      status: 200,
+      data: fixtures.recurringList([fixtures.recurringStream({ id: 'leaky-1', description: 'Leaky Gym', ...leaky })], [fixtures.recurringLink({ ...leaky })]),
+    });
+
+    renderAtRoute(<Recurring />, RECURRING);
+    expect(await screen.findByText('Leaky Gym')).toBeInTheDocument();
+
+    const consoleText = calls.map((args) => args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')).join('\n');
+    for (const text of [TOKEN, KEY]) {
+      expect(JSON.stringify({ ...sessionStorage }), 'sessionStorage').not.toContain(text);
+      expect(JSON.stringify({ ...localStorage }), 'localStorage').not.toContain(text);
+      expect(consoleText, 'the console').not.toContain(text);
+    }
+    vi.restoreAllMocks();
   });
 });
