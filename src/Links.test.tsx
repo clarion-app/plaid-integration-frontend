@@ -43,10 +43,11 @@ vi.mock('react-plaid-link', () => ({
 vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
 vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
 
-import { fakeBackend, fixtures, logoId } from './testing/fakeBackend';
+import { fakeBackend, fixtures, logoId, registeredChannelHandlers } from './testing/fakeBackend';
 import { renderAtRoute } from './testing/renderWithStore';
 import { Links } from './Links';
 import { LINK_CONTEXT_KEY, readLinkContext } from './components/LinkButton';
+import { PLAID_LIABILITIES_EVENT } from './plaidRealtime';
 
 const PATH = '/clarion-app/plaid-integration/links';
 const LINK_TOKEN = 'link-sandbox-fixture-0001';
@@ -2076,5 +2077,53 @@ describe('Links consent step', () => {
       store({ link_token: CONSENT_TOKEN, mode: 'link' });
       expect(readLinkContext()).toEqual({ link_token: CONSENT_TOKEN, mode: 'link' });
     });
+  });
+});
+
+describe('Links liability detail pushed live (spec 144 US4.5)', () => {
+  const LIVE_ITEM = 'item-uuid-live';
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    vi.useRealTimers();
+    sessionStorage.clear();
+  });
+
+  const liveLink = (statementBalance: string) =>
+    fixtures.item({
+      id: LIVE_ITEM,
+      consented_products: ['liabilities', 'transactions'],
+      consented_products_at: '2026-12-06T09:00:00Z',
+      liabilities: fixtures.liabilityStatus(),
+      accounts: [
+        fixtures.account({
+          id: 'acc-uuid-live-card',
+          name: 'Live Card',
+          type: 'credit',
+          subtype: 'credit card',
+          liability: fixtures.creditLiability({ last_statement_balance: statementBalance }),
+        }),
+      ],
+    });
+
+  it('shows the new statement balance without a reload when the event arrives', async () => {
+    let statement = '1542.3300';
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', () => ({ status: 200, data: { data: [liveLink(statement)] } }));
+    const { store } = renderAtRoute(<Links />, PATH);
+
+    const row = (await screen.findByText('Live Card')).closest('li') as HTMLElement;
+    await waitFor(() => expect(within(row).getByText(/^Statement balance:/)).toHaveTextContent('$1,542.33'));
+    const handler = registeredChannelHandlers.find((h) => h.event === PLAID_LIABILITIES_EVENT);
+    expect(handler, 'a handler is registered for the event').toBeDefined();
+
+    // The server's next check stores a new statement; the push names only the link.
+    statement = '1600.5000';
+    await act(async () => {
+      handler!.handler({ item_id: LIVE_ITEM }, store.dispatch);
+    });
+
+    await waitFor(() => expect(within(row).getByText(/^Statement balance:/)).toHaveTextContent('$1,600.50'));
+    expect(within(row).queryByText(/\$1,542\.33/)).not.toBeInTheDocument();
   });
 });

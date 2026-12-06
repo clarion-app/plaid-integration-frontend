@@ -17,6 +17,7 @@ import { fakeBackend, fixtures, logoId, registeredChannelHandlers } from './test
 import { createTestStore } from './testing/renderWithStore';
 import { plaidIntegrationApi } from './plaidIntegrationApi';
 import { PLAID_ACCOUNT_EVENT, PLAID_RECURRING_EVENT } from './plaidRealtime';
+import { PLAID_LIABILITIES_EVENT } from './plaidRealtime';
 
 const EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidItemStatusChanged';
 
@@ -373,5 +374,68 @@ describe('plaidRealtime: a download ends or a link is disconnected, Recurring to
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(fakeBackend.calls('GET', '/recurring/stream-out-1')).toHaveLength(1);
     expect(fakeBackend.calls('GET', '/recurring')).toHaveLength(1);
+  });
+});
+
+describe('plaidRealtime: PlaidLiabilitiesChanged (spec 144 US4.5, FC §Realtime)', () => {
+  beforeEach(() => {
+    fakeBackend.reset();
+  });
+
+  /** A mounted Links screen: the list query is subscribed. */
+  async function storeWithSubscribedList() {
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: [fixtures.item()] } });
+    const store = createTestStore();
+    await store.dispatch((plaidIntegrationApi.endpoints as any).getItems.initiate(undefined));
+    return store;
+  }
+
+  it('is named by the event class and registers a handler on the user channel', () => {
+    expect(PLAID_LIABILITIES_EVENT).toBe('.ClarionApp\\PlaidIntegration\\Events\\PlaidLiabilitiesChanged');
+    expect(handlerFor(PLAID_LIABILITIES_EVENT)).toBeDefined();
+  });
+
+  it('invalidates Items for a payload with a string item_id: a subscribed list refetches once', async () => {
+    const handler = handlerFor(PLAID_LIABILITIES_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithSubscribedList();
+    expect(fakeBackend.calls('GET', '/items')).toHaveLength(1);
+
+    handler!.handler({ item_id: 'item-uuid-1' }, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fakeBackend.calls('GET', '/items'), 'exactly one refetch').toHaveLength(2);
+  });
+
+  it('does nothing for a payload without a string item_id', async () => {
+    const handler = handlerFor(PLAID_LIABILITIES_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithSubscribedList();
+
+    handler!.handler({}, store.dispatch);
+    handler!.handler(null, store.dispatch);
+    handler!.handler({ item_id: 42 }, store.dispatch);
+    handler!.handler({ item_id: null }, store.dispatch);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(fakeBackend.calls('GET', '/items'), 'no refetch').toHaveLength(1);
+  });
+
+  it('ignores unknown fields: they are not merged into the cache and the list is refetched once', async () => {
+    const handler = handlerFor(PLAID_LIABILITIES_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithSubscribedList();
+    const before = JSON.parse(JSON.stringify(store.getState()[plaidIntegrationApi.reducerPath].queries));
+
+    handler!.handler({ item_id: 'item-uuid-1', liabilities: { state: 'failed' }, statement_balance: '1.00', surprise: true }, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fakeBackend.calls('GET', '/items'), 'exactly one refetch').toHaveLength(2);
+    const [cached] = cachedItems(store);
+    expect(cached.liabilities.state, 'the pushed fields were not merged').not.toBe('failed');
+    expect(JSON.stringify(cachedItems(store))).not.toContain('surprise');
+    expect(before, 'premise: the cache held a list before').toBeTruthy();
   });
 });
