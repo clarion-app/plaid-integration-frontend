@@ -367,3 +367,86 @@ describe('secretContainment — the recurring screen shows only documented field
     vi.restoreAllMocks();
   });
 });
+
+describe('secretContainment — the liability detail shows only documented fields', () => {
+  const TOKEN = 'access-sandbox-SENTINEL-144';
+  const KEY = 'SENTINEL-PLAID-SECRET-144';
+  const SENTENCE = 'Clarion could not reach Plaid, so liability details could not be updated. Clarion will try again later.';
+  const PLAN = 'Your Plaid account does not include liability details. Ask Plaid to enable it.';
+  const LINKS = '/clarion-app/plaid-integration/links';
+
+  // Unexpected fields on the status, the sections and the consent answers, each carrying token-like text.
+  const leaky = {
+    account_number: `ACCT-${TOKEN}`,
+    payment_reference_number: `REF-${KEY}`,
+    last_error_code: `CODE-${KEY}`,
+    error_message: `Plaid stand-in rejected the request made with secret ${KEY} and access_token ${TOKEN}.`,
+    display_message: `<b>${TOKEN}</b>`,
+    x_unknown_key: `${KEY}-${TOKEN}`,
+  };
+  const forbidden = [TOKEN, KEY, 'Plaid stand-in rejected', 'ACCT-', 'REF-', 'CODE-'];
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    sessionStorage.clear();
+    localStorage.clear();
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+  });
+
+  const expectNothingLeaked = () => {
+    const html = document.body.innerHTML;
+    for (const text of forbidden) expect(html, `the DOM carries ${text}`).not.toContain(text);
+    expect(document.body.querySelector('b'), 'markup in an unexpected field is never rendered').toBeNull();
+  };
+
+  it('an items payload whose status and sections carry unexpected fields renders none of them, and the status shows only its message and times', async () => {
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            liabilities: fixtures.liabilityStatus({ state: 'failed', message: SENTENCE, ...leaky }),
+            accounts: [
+              fixtures.account({
+                id: 'acc-card',
+                type: 'credit',
+                subtype: 'credit card',
+                liability: fixtures.creditLiability({
+                  ...leaky,
+                  aprs: [fixtures.liabilityApr({ ...leaky, percentage: '15.240000' })],
+                }),
+              }),
+              fixtures.account({
+                id: 'acc-student',
+                type: 'loan',
+                subtype: 'student',
+                liability: fixtures.studentLiability({ ...leaky }),
+              }),
+            ],
+          }),
+        ],
+      },
+    });
+
+    renderAtRoute(<Links />, LINKS);
+
+    expect(await screen.findByText(SENTENCE)).toBeInTheDocument();
+    expectNothingLeaked();
+  });
+
+  it('a consent start the plan refuses shows the server\'s sentence and nothing of its unexpected fields', async () => {
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: [fixtures.consentOfferingItem({ liabilities: fixtures.liabilityStatus({
+      state: 'not_consented', consent_offered: true, received_at: null, checked_at: null, ...leaky,
+    }) })] } });
+    fakeBackend.onConsentStart({
+      status: 409,
+      data: { error: 'product_unavailable', reason: 'plan', message: PLAN, retry_at: '2026-12-07T09:00:01Z', ...leaky },
+    });
+
+    renderAtRoute(<Links />, LINKS);
+    await userEvent.setup().click(await screen.findByRole('button', { name: /add liability details/i }));
+
+    expect(await screen.findByText(new RegExp(PLAN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
+    expectNothingLeaked();
+  });
+});
