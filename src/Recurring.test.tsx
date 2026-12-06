@@ -25,10 +25,11 @@ import { useLocation, useNavigationType } from 'react-router-dom';
 vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
 vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
 
-import { fakeBackend, fixtures, logoId } from './testing/fakeBackend';
+import { fakeBackend, fixtures, logoId, registeredChannelHandlers } from './testing/fakeBackend';
 import { renderAtRoute } from './testing/renderWithStore';
 import { plaidIntegrationApi } from './plaidIntegrationApi';
 import { Recurring } from './Recurring';
+import { PLAID_RECURRING_EVENT } from './plaidRealtime';
 
 const PATH = '/clarion-app/plaid-integration/recurring';
 
@@ -555,5 +556,29 @@ describe('Recurring: offline and errors', () => {
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(0));
     expect(screen.queryAllByTestId('recurring-row')).toHaveLength(0);
     expect(flat(document.body)).not.toContain('SQLSTATE');
+  });
+});
+
+describe('Recurring: live updates (spec 143 T051, FR-008)', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  it('shows a stream a later check found when the push arrives, without a reload', async () => {
+    fakeBackend.on('GET', '/recurring', { status: 200, data: fixtures.recurringList([streaming]) });
+    const { store } = screenAt();
+    await rowFor('Fixture Streaming');
+    expect(screen.queryByText('NEW GYM MEMBERSHIP')).not.toBeInTheDocument();
+    expect(listCalls()).toHaveLength(1);
+
+    const fresh = fixtures.recurringStream({ id: 'stream-out-new', description: 'NEW GYM MEMBERSHIP', merchant_name: 'New Gym' });
+    fakeBackend.on('GET', '/recurring', { status: 200, data: fixtures.recurringList([streaming, fresh]) });
+    const handler = registeredChannelHandlers.find((h) => h.event === PLAID_RECURRING_EVENT);
+    expect(handler, 'a handler is registered for the recurring event').toBeDefined();
+    await act(async () => {
+      handler!.handler({ item_id: 'item-uuid-1' }, store.dispatch);
+    });
+
+    await rowFor('NEW GYM MEMBERSHIP');
+    expect(screen.getAllByTestId('recurring-row')).toHaveLength(2);
+    expect(listCalls(), 'one refetch, not a reload').toHaveLength(2);
   });
 });

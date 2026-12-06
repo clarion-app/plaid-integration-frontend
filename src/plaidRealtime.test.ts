@@ -16,7 +16,7 @@ vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeB
 import { fakeBackend, fixtures, logoId, registeredChannelHandlers } from './testing/fakeBackend';
 import { createTestStore } from './testing/renderWithStore';
 import { plaidIntegrationApi } from './plaidIntegrationApi';
-import { PLAID_ACCOUNT_EVENT } from './plaidRealtime';
+import { PLAID_ACCOUNT_EVENT, PLAID_RECURRING_EVENT } from './plaidRealtime';
 
 const EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidItemStatusChanged';
 
@@ -271,5 +271,51 @@ describe('plaidRealtime: PlaidAccountChanged (spec 142, FC §Realtime)', () => {
 
     expect(cachedItems(store)).toEqual(before);
     expect(fakeBackend.calls('GET', '/items')).toHaveLength(1);
+  });
+});
+
+describe('plaidRealtime: PlaidRecurringStreamsChanged (spec 143 T051, FC §Realtime)', () => {
+  beforeEach(() => {
+    fakeBackend.reset();
+  });
+
+  /** A mounted Recurring screen: the list query is subscribed. */
+  async function storeWithSubscribedList() {
+    fakeBackend.on('GET', '/recurring', { status: 200, data: { data: [], links: [] } });
+    const store = createTestStore();
+    await store.dispatch((plaidIntegrationApi.endpoints as any).getRecurringStreams.initiate(undefined));
+    return store;
+  }
+
+  it('is named by the event class and registers a handler on the user channel', () => {
+    expect(PLAID_RECURRING_EVENT).toBe('.ClarionApp\\PlaidIntegration\\Events\\PlaidRecurringStreamsChanged');
+    expect(handlerFor(PLAID_RECURRING_EVENT)).toBeDefined();
+  });
+
+  it('invalidates Recurring for a payload with a string item_id: a subscribed list refetches once', async () => {
+    const handler = handlerFor(PLAID_RECURRING_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithSubscribedList();
+    expect(fakeBackend.calls('GET', '/recurring')).toHaveLength(1);
+
+    handler!.handler({ item_id: 'item-uuid-1' }, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/recurring')).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fakeBackend.calls('GET', '/recurring'), 'exactly one refetch').toHaveLength(2);
+  });
+
+  it('does nothing for a payload without a string item_id', async () => {
+    const handler = handlerFor(PLAID_RECURRING_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithSubscribedList();
+
+    handler!.handler({}, store.dispatch);
+    handler!.handler(null, store.dispatch);
+    handler!.handler({ item_id: 42 }, store.dispatch);
+    handler!.handler({ item_id: null }, store.dispatch);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(fakeBackend.calls('GET', '/recurring'), 'no refetch').toHaveLength(1);
   });
 });
