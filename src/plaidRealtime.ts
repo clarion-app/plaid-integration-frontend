@@ -50,7 +50,7 @@ registerUserChannelHandler({
     if (!replaced) {
       dispatch(plaidIntegrationApi.util.invalidateTags(['Items']));
     } else if (stale) {
-      dispatch(plaidIntegrationApi.util.invalidateTags(['Items', 'Transactions']));
+      dispatch(plaidIntegrationApi.util.invalidateTags(['Items', 'Transactions', 'Recurring']));
     }
   },
 });
