@@ -520,6 +520,21 @@ describe('Recurring: a stream\'s detail', () => {
     expect(screen.getAllByTestId('recurring-row')).toHaveLength(2);
   });
 
+  it('shows the stream and its transactions when the server has no link for it yet (a peer whose link row has not arrived)', async () => {
+    // Spec 143 reconciliation: GET /recurring/{id} answers `link: null` when the
+    // stream's link row is not on this node (replication delivers streams and
+    // links separately).
+    fakeBackend.on('GET', '/recurring/stream-out-1', { status: 200, data: { data: { ...detail.data, link: null } } });
+
+    screenAt(`${PATH}?stream=stream-out-1`);
+
+    const panel = await screen.findByTestId('recurring-detail');
+    await waitFor(() => expect(flat(panel)).toContain('Rent November'));
+    expect(flat(panel)).toContain('BIG LANDLORD');
+    expect(flat(panel)).not.toContain('The link sentence shown in the detail.');
+    expect(within(panel).getAllByTestId('recurring-detail-transaction')).toHaveLength(3);
+  });
+
   it('says the stream is no longer available, with a way back to the list, when the detail answers 404', async () => {
     fakeBackend.on('GET', '/recurring/gone-1', { status: 404, data: { message: 'Not found.' } });
 

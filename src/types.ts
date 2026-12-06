@@ -321,7 +321,8 @@ export interface RecurringListType {
 
 export interface RecurringStreamDetailType extends RecurringStreamType {
   transactions: TransactionType[];
-  link: RecurringLinkType;
+  /** Null while the stream's link row has not reached this node (replication delivers them separately). */
+  link: RecurringLinkType | null;
 }
 
 export interface RecurringQueryArgs {

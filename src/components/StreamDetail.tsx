@@ -41,7 +41,7 @@ export function StreamDetail({ id, listHref, onBack, onOpenTransaction }: Stream
       {data && (
         <>
           <StreamSummary stream={data} />
-          {data.link.message && <p className="is-size-7 mt-2">{data.link.message}</p>}
+          {data.link?.message && <p className="is-size-7 mt-2">{data.link.message}</p>}
 
           <h3 className="title is-6 mt-4">Transactions</h3>
           {data.transactions.length === 0 ? (
