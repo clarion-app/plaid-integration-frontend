@@ -298,6 +298,9 @@ describe('LiabilityDetail', () => {
       ['123.456789', '123.456789'],
       ['0.000010', '0.00001'],
       ['9.990000', '9.99'],
+      // Past what a number holds exactly: the digits are never parsed.
+      ['0.0000001', '0.0000001'],
+      ['12345678901234567.500000', '12345678901234567.5'],
     ])('renders the rate %s as %s from the decimal string, trimming only trailing zeros', (rate, shown) => {
       render(<LiabilityDetail account={student({ interest_rate_percentage: rate })} />);
 
