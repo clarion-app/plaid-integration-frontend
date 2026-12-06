@@ -90,8 +90,11 @@ registerUserChannelHandler({
 /** A link's recurring streams were checked (spec 143 R12). The payload is `{ item_id }` only. */
 export const PLAID_RECURRING_EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidRecurringStreamsChanged';
 
-// Shape only until Phase 4's implementation: the handler does nothing yet.
 registerUserChannelHandler({
   event: PLAID_RECURRING_EVENT,
-  handler: () => {},
+  handler: (payload, dispatch) => {
+    const changed = payload as { item_id?: unknown } | null;
+    if (!changed || typeof changed.item_id !== 'string') return;
+    dispatch(plaidIntegrationApi.util.invalidateTags(['Recurring']));
+  },
 });
