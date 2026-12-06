@@ -1315,6 +1315,33 @@ describe('Links fetch from the bank (spec 142, FC §Links, FR-005, FR-006)', () 
     expect(line.textContent).toMatch(/Fetch from the bank ended .+:/);
   });
 
+  // Reconciliation (spec 142 T094): `stopped` carries no message of its own (the
+  // link stopped being downloadable mid-fetch). Once the link is usable again
+  // its ended line must still say how the fetch ended, and inside the minimum
+  // interval the "made recently" sentence belongs to the refusal, not the outcome.
+  it('an ended fetch (stopped) on a usable link says it stopped, with no blank outcome', async () => {
+    listWith({ offered: true, state: 'ended', ended_at: '2026-12-05T10:16:00Z', outcome: 'stopped', message: null });
+
+    renderAtRoute(<Links />, PATH);
+
+    const line = await screen.findByText(/Fetch from the bank ended/);
+    expect(line.textContent).toMatch(/Fetch from the bank ended .+: stopped before a result$/);
+  });
+
+  it('an ended fetch (stopped) inside the minimum interval keeps the outcome and the refusal apart', async () => {
+    listWith({
+      offered: false, reason: 'too_soon', state: 'ended', ended_at: '2026-12-05T10:16:00Z', outcome: 'stopped',
+      message: 'A fetch from the bank was made recently.', retry_at: '2026-12-05T10:30:00Z',
+    });
+
+    renderAtRoute(<Links />, PATH);
+
+    const line = await screen.findByText(/Fetch from the bank ended/);
+    expect(line.textContent).toMatch(/: stopped before a result$/);
+    expect(line.textContent).not.toContain('made recently');
+    expect(screen.getByText(/A fetch from the bank was made recently\./).textContent).toMatch(/You can ask again at/);
+  });
+
   it('posts the fetch, writes the returned Item into the list and shows only the 409 message and time on a refusal', async () => {
     listWith({});
     fakeBackend.onBankFetch(ITEM, {

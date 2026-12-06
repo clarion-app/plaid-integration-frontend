@@ -120,6 +120,8 @@ const FETCH_ENDED_OUTCOMES: Record<string, string> = {
   found: 'new transactions found',
   nothing_new: 'the bank had nothing new',
   no_result: 'no confirmed result',
+  // The link stopped being downloadable mid-fetch; the server keeps no sentence for it.
+  stopped: 'stopped before a result',
 };
 
 /**
