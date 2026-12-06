@@ -499,6 +499,14 @@ export interface InvestmentQueryArgs {
   account_id?: string;
 }
 
+export interface InvestmentTransactionQueryArgs {
+  account_id: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  per_page?: number;
+}
+
 export interface InvestmentTransactionType {
   id: string;
   account_id: string;

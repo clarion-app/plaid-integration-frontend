@@ -164,7 +164,7 @@ describe('noOutsideRequests — nothing but the node is contacted', () => {
     for (const url of fetched) expect(url.startsWith(NODE), `fetch ${url}`).toBe(true);
   });
 
-  it('the Investments screen: it requests only GET /investments, and every address it loads is the node\'s', async () => {
+  it('the Investments screen: it requests only GET /investments and GET /investments/transactions, and every address it loads is the node\'s', async () => {
     fakeBackend.on('GET', '/investments', {
       status: 200,
       data: fixtures.investmentsAnswer([fixtures.awkwardBrokerage()]),
@@ -174,8 +174,9 @@ describe('noOutsideRequests — nothing but the node is contacted', () => {
 
     await waitFor(() => expect(document.body.textContent).toContain('Fixture Index Fund'));
     assertOnlyTheNode();
+    await waitFor(() => expect(fakeBackend.requests.map((r) => r.path)).toContain('/investments/transactions'));
     const asked = fakeBackend.requests.map((r) => `${r.method} ${r.path}`);
-    expect(asked).toEqual(['GET /investments']);
+    expect(asked).toEqual(['GET /investments', 'GET /investments/transactions']);
     for (const url of fetched) expect(url.startsWith(NODE), `fetch ${url}`).toBe(true);
   });
 });

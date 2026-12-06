@@ -1,6 +1,7 @@
 import type { InvestmentAccountType } from '../types';
 import { formatDateTime } from './formatting';
 import { HoldingsTable } from './HoldingsTable';
+import { InvestmentTransactionsList } from './InvestmentTransactionsList';
 import { Money } from './Money';
 
 const TRUNCATED = 'Only the first holdings Plaid reported are shown for this account.';
@@ -22,6 +23,7 @@ export function InvestmentAccountCard({ account }: { account: InvestmentAccountT
       <p className="is-size-7 has-text-grey mb-2">{received ? `Holdings last updated ${received}` : 'Holdings not received yet'}</p>
       {account.holdings_truncated && <p className="is-size-7 has-text-warning-dark mb-2">{TRUNCATED}</p>}
       <HoldingsTable holdings={account.holdings} receivedAt={account.holdings_received_at} />
+      <InvestmentTransactionsList accountId={account.id} />
     </section>
   );
 }

@@ -7,6 +7,8 @@ import type {
   CreateLinkTokenPayload,
   CredentialsType,
   InvestmentQueryArgs,
+  InvestmentTransactionQueryArgs,
+  InvestmentTransactionsAnswer,
   InvestmentsAnswer,
   ItemType,
   LinkTokenType,
@@ -165,6 +167,12 @@ export const plaidIntegrationApi = createApi({
       providesTags: ['Investments'],
     }),
 
+    /** GET /investments/transactions: one investment account's transactions, newest first, a page at a time. Read-only; nothing here asks Plaid. */
+    listInvestmentTransactions: build.query<InvestmentTransactionsAnswer, InvestmentTransactionQueryArgs>({
+      query: (args) => ({ url: '/investments/transactions', params: args }),
+      providesTags: ['Investments'],
+    }),
+
     /** GET /recurring/{id}: one stream with the transactions it groups, newest first. */
     getRecurringStream: build.query<RecurringStreamDetailType, string>({
       query: (id) => `/recurring/${encodeURIComponent(id)}`,
@@ -190,4 +198,5 @@ export const {
   useGetRecurringStreamsQuery,
   useGetRecurringStreamQuery,
   useGetInvestmentsQuery,
+  useListInvestmentTransactionsQuery,
 } = plaidIntegrationApi;
