@@ -421,3 +421,49 @@ describe('Links investments sentence through the manifest route', () => {
     expect(plain.queryByText(/nvestment details/)).not.toBeInTheDocument();
   });
 });
+
+describe('Links investments consent step through the manifest route', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  it('shows the investments action of a seeded offering link, none on a plain one, and starts the step with no props', async () => {
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            id: 'item-routed-invest',
+            institution_name: 'Routed Investing Offer Bank',
+            liabilities: fixtures.liabilityStatus({ state: 'not_applicable', consent_offered: false }),
+            investments: fixtures.investmentStatus({
+              state: 'not_consented',
+              message: "Add investment details to see the holdings and activity of this link's investment accounts.",
+              holdings_received_at: null,
+              transactions_received_at: null,
+              checked_at: null,
+              consent_offered: true,
+            }),
+          }),
+          fixtures.item({ id: 'item-routed-plain-inv', institution_name: 'Routed Plain Investing Bank' }),
+        ],
+      },
+    });
+    fakeBackend.on('POST', '/link-token', { status: 200, data: { link_token: 'link-sandbox-routed-invest', expiration: '2026-12-06T14:00:00Z' } });
+    const route = routes.find((r) => r.path === PATH);
+    expect(route, 'the manifest declares the links route').toBeDefined();
+    const name = (route as { element: string }).element.match(/^<\s*([A-Za-z0-9_]+)\s*\/>$/)?.[1] ?? '';
+    const Component = exportsOfIndex[name] as React.ComponentType;
+
+    renderAtRoute(<Component />, PATH);
+
+    const offering = within((await screen.findByText('Routed Investing Offer Bank')).closest('li') as HTMLElement);
+    const action = offering.getByRole('button', { name: /add investment details/i });
+    const plain = within(screen.getByText('Routed Plain Investing Bank').closest('li') as HTMLElement);
+    expect(plain.queryByRole('button', { name: /add investment details/i })).not.toBeInTheDocument();
+
+    action.click();
+
+    await waitFor(() => expect(fakeBackend.calls('POST', '/link-token')).toHaveLength(1));
+    expect(fakeBackend.calls('POST', '/link-token')[0].body).toEqual({ item_id: 'item-routed-invest', mode: 'consent', product: 'investments' });
+  });
+});

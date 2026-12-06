@@ -226,3 +226,86 @@ describe('OAuthReturn', () => {
     });
   });
 });
+
+describe('OAuthReturn investments consent step', () => {
+  const GRANTED = 'Investment details added. They will appear within a few minutes.';
+  const NOT_GRANTED = 'Plaid did not report investment details as granted for this link. You can try again.';
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    plaidLink.config = null;
+    plaidLink.opened = [];
+    sessionStorage.clear();
+    localStorage.clear();
+    setItem = vi.spyOn(Storage.prototype, 'setItem');
+  });
+
+  afterEach(() => {
+    setItem.mockRestore();
+    window.history.pushState({}, '', '/');
+  });
+
+  it('resumes Link for an investments context, posts /repaired with mode consent and product investments, and shows the answer message', async () => {
+    storeContext({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'investments' });
+    fakeBackend.onConsentCompletion(ITEM_ID, 'granted', GRANTED, {}, 'investments');
+
+    await resume();
+    await succeed();
+
+    await waitFor(() => expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)).toHaveLength(1));
+    expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)[0].body).toEqual({ mode: 'consent', product: 'investments' });
+    expect(fakeBackend.calls('POST', '/items'), 'a consent step never creates a link').toHaveLength(0);
+    expect(await screen.findByText(GRANTED)).toBeInTheDocument();
+    expect(sessionStorage.getItem(LINK_CONTEXT_KEY)).toBeNull();
+    expectNoAccessTokenStored();
+  });
+
+  it('says "Investment details added." when the outcome is granted and the message is null', async () => {
+    storeContext({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'investments' });
+    fakeBackend.onConsentCompletion(ITEM_ID, 'granted', null, {}, 'investments');
+
+    await resume();
+    await succeed();
+
+    expect(await screen.findByText('Investment details added.')).toBeInTheDocument();
+    expect(screen.queryByText('Liability details added.')).not.toBeInTheDocument();
+  });
+
+  it('shows a not-granted answer\'s sentence as the server sent it', async () => {
+    storeContext({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'investments' });
+    fakeBackend.onConsentCompletion(ITEM_ID, 'not_granted', NOT_GRANTED, {}, 'investments');
+
+    await resume();
+    await succeed();
+
+    expect(await screen.findByText(NOT_GRANTED)).toBeInTheDocument();
+  });
+
+  it('shows the server\'s message from a refused investments completion and nothing of its own', async () => {
+    storeContext({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'investments' });
+    fakeBackend.on('POST', `/items/${ITEM_ID}/repaired`, {
+      status: 409,
+      data: { error: 'needs_repair', message: 'Repair this link first, then add investment details.' },
+    });
+
+    await resume();
+    await succeed();
+
+    expect(await screen.findByText('Repair this link first, then add investment details.')).toBeInTheDocument();
+    expect(fakeBackend.calls('POST', '/items')).toHaveLength(0);
+  });
+
+  it.each([
+    ['an unknown product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' }],
+    ['a capitalised product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'Investments' }],
+  ])('a consent context with %s starts nothing and posts nothing', async (_name, context) => {
+    storeContext(context);
+
+    window.history.pushState({}, '', RETURN_URL);
+    renderAtRoute(<OAuthReturn />, PATH, RETURN_URL);
+
+    expect(await screen.findByText(/Nothing to resume/i)).toBeInTheDocument();
+    expect(plaidLink.opened).toEqual([]);
+    expect(fakeBackend.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+  });
+});
