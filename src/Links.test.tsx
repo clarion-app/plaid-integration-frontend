@@ -1771,3 +1771,189 @@ describe('Links not available and failed answers (spec 142 US3, FC §Links, FR-0
     });
   });
 });
+
+describe('Links liability detail (spec 144)', () => {
+  const LIAB_ITEM = 'item-uuid-liab';
+  const CARD_NAME = 'Platypus Card';
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    vi.useRealTimers();
+    sessionStorage.clear();
+  });
+
+  const card = (overrides: Record<string, unknown> = {}) =>
+    fixtures.account({
+      id: 'acc-uuid-card',
+      name: CARD_NAME,
+      mask: '4444',
+      type: 'credit',
+      subtype: 'credit card',
+      current_balance: '1542.3300',
+      available_balance: null,
+      credit_limit: '5000.0000',
+      credit_utilization: 31,
+      liability: fixtures.creditLiability(),
+      ...overrides,
+    });
+
+  const checking = () => fixtures.account({ id: 'acc-uuid-checking', name: 'Platypus Checking', liability: null });
+
+  const linkWith = (liabilities: Record<string, unknown> = {}, overrides: Record<string, unknown> = {}) =>
+    fixtures.item({
+      id: LIAB_ITEM,
+      consented_products: ['liabilities', 'transactions'],
+      consented_products_at: '2026-12-06T09:00:00Z',
+      liabilities: fixtures.liabilityStatus(liabilities),
+      accounts: [card(), checking()],
+      ...overrides,
+    });
+
+  const accountRow = (name: string) => {
+    const row = screen.getByText(name).closest('li');
+    expect(row, `${name} is listed`).not.toBeNull();
+    return within(row as HTMLElement);
+  };
+
+  const itemCard = async () => within(await screen.findByTestId(`item-${LIAB_ITEM}`));
+
+  /** A sentence as a pattern, so it is found whether it stands alone or is followed by the date line. */
+  const sentence = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+
+  describe('the detail beside each account', () => {
+    it('shows a card\'s detail in its own row beside the limit', async () => {
+      withKeys([linkWith()]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(CARD_NAME)).toBeInTheDocument();
+      const row = accountRow(CARD_NAME);
+      expect(row.getByText(/Limit:/)).toHaveTextContent('Limit: $5,000.00');
+      expect(row.getByText(/^Statement balance:/)).toHaveTextContent('$1,542.33');
+      expect(row.getByText(/^Purchase: 15\.24 %/)).toBeInTheDocument();
+      expect(row.getByText(/^Last updated/)).toBeInTheDocument();
+    });
+
+    it('shows no liability section for a checking account (US1.7)', async () => {
+      withKeys([linkWith()]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('Platypus Checking')).toBeInTheDocument();
+      const row = accountRow('Platypus Checking');
+      expect(row.queryByText(/Statement balance/)).not.toBeInTheDocument();
+      expect(row.queryByText(/Overdue/)).not.toBeInTheDocument();
+      expect(row.queryByText(/Last updated/)).not.toBeInTheDocument();
+      expect(row.queryByText(/Not known/)).not.toBeInTheDocument();
+    });
+
+    it('shows a link whose accounts have no liability key at all (a link from before the feature) without a section or an error', async () => {
+      const bare = fixtures.account({ id: 'acc-uuid-bare', name: 'Bare Account' }) as Record<string, unknown>;
+      delete bare.liability;
+      const item = fixtures.item({ id: LIAB_ITEM, accounts: [bare] }) as Record<string, unknown>;
+      delete item.liabilities;
+      withKeys([item]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText('Bare Account')).toBeInTheDocument();
+      expect(accountRow('Bare Account').queryByText(/Statement balance|Last updated/)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['a failed link', { status: 'failed' }],
+      ['a link that needs attention', { status: 'needs_attention', attention_reason: 'ITEM_LOGIN_REQUIRED', message: 'Sign in again at your bank.' }],
+      ['a link removed with its data kept', { status: 'disconnected' }],
+    ])('still shows the stored detail of %s (FR-006)', async (_name, overrides) => {
+      withKeys([linkWith({ state: 'failed', message: 'Plaid could not update liability details.', next_check_at: null }, overrides)]);
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(CARD_NAME)).toBeInTheDocument();
+      const row = accountRow(CARD_NAME);
+      expect(row.getByText(/^Statement balance:/)).toHaveTextContent('$1,542.33');
+      expect(row.getByText(/^Last updated/)).toHaveTextContent(`Last updated ${new Date('2026-12-06T09:00:00Z').toLocaleString()}`);
+    });
+  });
+
+  describe('the sentence for each state of the link', () => {
+    it.each([
+      ['removed', 'Liability details are no longer updated because the link was removed.'],
+      ['other_node', 'Liability details are checked, and can be added, on the node where this link was made.'],
+      ['paused', 'Liability details are not updated while this link cannot download. They will be checked again after it is repaired.'],
+      ['waiting', "Liability details will appear after this link's transactions have downloaded."],
+      ['not_consented', "Add liability details to see what you owe and when on this link's cards and loans."],
+      ['checking', 'Clarion is asking Plaid for liability details.'],
+      ['unavailable', 'Your Plaid account does not include liability details.'],
+      ['failed', 'Plaid could not update liability details. Clarion will try again later.'],
+    ])('shows the server\'s sentence for state %s once, as sent', async (state, message) => {
+      withKeys([linkWith({ state, message, received_at: null, checked_at: null, next_check_at: null })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      const item = await itemCard();
+      expect(item.getAllByText(sentence(message))).toHaveLength(1);
+    });
+
+    it.each([
+      ['not_applicable', 'A sentence that must not be shown for a link without a card or loan.'],
+      ['current', null],
+    ])('shows no sentence for state %s', async (state, message) => {
+      withKeys([linkWith({ state, message, next_check_at: null })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      const item = await itemCard();
+      expect(item.queryByText(/must not be shown/)).not.toBeInTheDocument();
+      expect(item.queryByText(/Liability details/)).not.toBeInTheDocument();
+      expect(item.queryByText(/will check again/)).not.toBeInTheDocument();
+      expect(item.queryByText(/Last updated never/i)).not.toBeInTheDocument();
+    });
+
+    it('adds "Clarion will check again on {date}" to an unavailable link only when the server gives a date', async () => {
+      const next = '2026-12-07T09:00:00Z';
+      withKeys([linkWith({ state: 'unavailable', reason: 'plan', message: 'Your Plaid account does not include liability details.', next_check_at: next })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      const item = await itemCard();
+      expect(item.getByText(/Clarion will check again on/)).toHaveTextContent(`Clarion will check again on ${new Date(next).toLocaleDateString()}`);
+    });
+
+    it('offers no date for an unavailable link whose institution has none to promise', async () => {
+      withKeys([linkWith({ state: 'unavailable', reason: 'institution', message: 'This institution does not offer liability details.', next_check_at: null })]);
+
+      renderAtRoute(<Links />, PATH);
+
+      const item = await itemCard();
+      expect(item.getByText(sentence('This institution does not offer liability details.'))).toBeInTheDocument();
+      expect(item.queryByText(/will check again/)).not.toBeInTheDocument();
+    });
+
+    it('adds "Last updated {time}" to a failed link that has received detail before', async () => {
+      const received = '2026-12-04T10:00:00Z';
+      withKeys([linkWith(
+        { state: 'failed', message: 'Plaid could not update liability details.', received_at: received, next_check_at: null },
+        { accounts: [checking()] },
+      )]);
+
+      renderAtRoute(<Links />, PATH);
+
+      const item = await itemCard();
+      expect(item.getByText(sentence('Plaid could not update liability details.'))).toBeInTheDocument();
+      expect(item.getByText(/Last updated/)).toHaveTextContent(`Last updated ${new Date(received).toLocaleString()}`);
+    });
+
+    it('says "Last updated never" for a failed link that has never received detail', async () => {
+      withKeys([linkWith(
+        { state: 'failed', message: 'Plaid could not update liability details.', received_at: null, checked_at: null, next_check_at: null },
+        { accounts: [checking()] },
+      )]);
+
+      renderAtRoute(<Links />, PATH);
+
+      const item = await itemCard();
+      expect(item.getByText(/Last updated never/i)).toBeInTheDocument();
+    });
+  });
+});

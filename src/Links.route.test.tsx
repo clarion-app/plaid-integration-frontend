@@ -278,3 +278,77 @@ describe('Links real-time balance through the manifest route (spec 142)', () => 
     expect(fakeBackend.calls('GET', '/items'), 'updated in place, no reload').toHaveLength(1);
   });
 });
+
+describe('Links liability detail through the manifest route (spec 144)', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  it('renders the card fixture\'s liability detail, and none for checking, when mounted with no props', async () => {
+    const route = routes.find((r) => r.path === PATH);
+    expect(route, 'the manifest declares the links route').toBeDefined();
+    const name = (route as { element: string }).element.match(/^<\s*([A-Za-z0-9_]+)\s*\/>$/)?.[1] ?? '';
+    const Component = exportsOfIndex[name] as React.ComponentType;
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            institution_name: 'Routed Platypus Bank',
+            consented_products: ['liabilities', 'transactions'],
+            consented_products_at: '2026-12-06T09:00:00Z',
+            liabilities: fixtures.liabilityStatus(),
+            accounts: [
+              fixtures.account({
+                id: 'acc-routed-card', name: 'Routed Card', type: 'credit', subtype: 'credit card',
+                current_balance: '1542.3300', credit_limit: '5000.0000', credit_utilization: 31,
+                liability: fixtures.creditLiability(),
+              }),
+              fixtures.account({ id: 'acc-routed-checking', name: 'Routed Checking', liability: null }),
+            ],
+          }),
+        ],
+      },
+    });
+
+    renderAtRoute(<Component />, (route as { path: string }).path);
+
+    expect(await screen.findByText('Routed Card')).toBeInTheDocument();
+    const card = within(screen.getByText('Routed Card').closest('li') as HTMLElement);
+    expect(card.getByText(/Limit:/)).toHaveTextContent('Limit: $5,000.00');
+    expect(card.getByText(/^Statement balance:/)).toHaveTextContent('$1,542.33');
+    expect(card.getByText(/^Minimum payment:/)).toHaveTextContent('$35.00');
+    expect(card.getByText(/^Purchase: 15\.24 %/)).toBeInTheDocument();
+    expect(card.getAllByText(/^Special:/)).toHaveLength(2);
+    expect(card.getByText(/^Last updated/)).toBeInTheDocument();
+    const checking = within(screen.getByText('Routed Checking').closest('li') as HTMLElement);
+    expect(checking.queryByText(/Statement balance|Last updated/)).not.toBeInTheDocument();
+    expect(fakeBackend.calls('GET', '/items')).toHaveLength(1);
+    expect(fakeBackend.requests.every((r) => !r.path.includes('http')), 'every request stays under the package prefix').toBe(true);
+  });
+
+  it('shows a seeded unavailable link\'s sentence and date when mounted with no props', async () => {
+    const route = routes.find((r) => r.path === PATH);
+    const name = (route as { element: string }).element.match(/^<\s*([A-Za-z0-9_]+)\s*\/>$/)?.[1] ?? '';
+    const Component = exportsOfIndex[name] as React.ComponentType;
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            institution_name: 'Routed Platypus Bank',
+            liabilities: fixtures.liabilityStatus({
+              state: 'unavailable', reason: 'plan', message: 'Your Plaid account does not include liability details.',
+              received_at: null, checked_at: null, next_check_at: '2026-12-07T09:00:00Z',
+            }),
+          }),
+        ],
+      },
+    });
+
+    renderAtRoute(<Component />, (route as { path: string }).path);
+
+    expect(await screen.findByText(/Your Plaid account does not include liability details\./)).toBeInTheDocument();
+    expect(screen.getByText(/Clarion will check again on/)).toHaveTextContent(new Date('2026-12-07T09:00:00Z').toLocaleDateString());
+  });
+});
