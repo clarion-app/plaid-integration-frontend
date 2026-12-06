@@ -29,6 +29,7 @@ import { fakeBackend, fixtures, logoId, registeredChannelHandlers } from './test
 import { renderAtRoute } from './testing/renderWithStore';
 import { plaidIntegrationApi } from './plaidIntegrationApi';
 import { Recurring } from './Recurring';
+import { RemoveLinkDialog } from './components/RemoveLinkDialog';
 import { PLAID_RECURRING_EVENT } from './plaidRealtime';
 
 const PATH = '/clarion-app/plaid-integration/recurring';
@@ -618,5 +619,36 @@ describe('Recurring: the open detail when a download ends (spec 143 T062, US3, F
     expect(rows[0]).toMatch(/Posted/);
     expect(flat(screen.getByTestId('recurring-detail'))).not.toContain('Gym Pending Row');
     expect(fakeBackend.calls('GET', '/recurring/stream-out-1'), 'one refetch').toHaveLength(2);
+  });
+});
+
+describe('Recurring: removing a link (spec 143 T085, FC §Slice)', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  it('refetches the mounted list after the Links screen\'s removal is accepted, so the removed link\'s streams leave without a reload', async () => {
+    fakeBackend.on('GET', '/recurring', { status: 200, data: fixtures.recurringList([salary, rent]) });
+    fakeBackend.on('DELETE', '/items/item-uuid-1', { status: 202, data: { data: fixtures.item({ id: 'item-uuid-1', status: 'removing' }) } });
+    const user = userEvent.setup();
+    renderAtRoute(
+      <>
+        <Recurring />
+        <RemoveLinkDialog item={{ id: 'item-uuid-1', institution_name: 'First Platypus Bank' }} onClose={() => undefined} />
+      </>,
+      PATH,
+      PATH,
+    );
+    await rowFor('BIG LANDLORD');
+    expect(listCalls(), 'premise: the list was fetched once').toHaveLength(1);
+
+    // The streams are gone once the removal (with its data) is done on the server.
+    fakeBackend.on('GET', '/recurring', { status: 200, data: fixtures.recurringList([salary]) });
+    await user.click(screen.getByRole('radio', { name: /Delete them/ }));
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => expect(fakeBackend.calls('DELETE', '/items/item-uuid-1')).toHaveLength(1));
+    expect(fakeBackend.calls('DELETE', '/items/item-uuid-1')[0].params.keep_data).toBe('false');
+    await waitFor(() => expect(listCalls(), 'the list refetched').toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText('BIG LANDLORD')).not.toBeInTheDocument());
+    expect(screen.getByText('ACME PAYROLL')).toBeInTheDocument();
   });
 });
