@@ -2,6 +2,7 @@ import { createApi } from '@reduxjs/toolkit/query/react';
 import { createBaseQuery } from '@clarion-app/frontend-base';
 import { backend } from './config';
 import type {
+  AccountType,
   CreateItemPayload,
   CreateLinkTokenPayload,
   CredentialsType,
@@ -88,6 +89,35 @@ export const plaidIntegrationApi = createApi({
       },
     }),
 
+    /**
+     * POST /accounts/{id}/realtime-balance (202 {data: Account}, the reading in
+     * progress). The returned Account is written into the cached getItems
+     * list, so the progress shows at once; nothing is invalidated, and the
+     * result follows the PlaidAccountChanged broadcast.
+     */
+    readRealtimeBalance: build.mutation<AccountType, string>({
+      query: (id) => ({ url: `/accounts/${encodeURIComponent(id)}/realtime-balance`, method: 'POST' }),
+      transformResponse: (response: { data: AccountType }) => response.data,
+      async onQueryStarted(_id, { dispatch, queryFulfilled }) {
+        try {
+          const { data: account } = await queryFulfilled;
+          dispatch(
+            plaidIntegrationApi.util.updateQueryData('getItems', undefined, (draft) => {
+              for (const item of draft) {
+                const index = item.accounts.findIndex((cached) => cached.id === account.id);
+                if (index >= 0) {
+                  item.accounts[index] = account;
+                  return;
+                }
+              }
+            }),
+          );
+        } catch {
+          // A refusal or a failure changes nothing in the list; the caller shows it.
+        }
+      },
+    }),
+
     markRepaired: build.mutation<ItemType, MarkRepairedPayload>({
       query: ({ id, mode }) => ({ url: `/items/${encodeURIComponent(id)}/repaired`, method: 'POST', body: { mode } }),
       transformResponse: (response: { data: ItemType }) => response.data,
@@ -124,6 +154,7 @@ export const {
   useGetItemsQuery,
   useRefreshItemMutation,
   useFetchFromBankMutation,
+  useReadRealtimeBalanceMutation,
   useMarkRepairedMutation,
   useRemoveItemMutation,
   useGetTransactionsQuery,

@@ -16,11 +16,11 @@
 
 import { registerUserChannelHandler } from '@clarion-app/frontend-base';
 import { plaidIntegrationApi } from './plaidIntegrationApi';
-import type { ItemStatusType } from './types';
+import type { AccountChangedType, ItemStatusType } from './types';
 
 export const PLAID_ITEM_STATUS_EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidItemStatusChanged';
 
-/** SHAPE-ONLY (spec 142 Phase 4 tests): the event name; its handler is added by T062. */
+/** One account's live update (queued, started and ended real-time readings). */
 export const PLAID_ACCOUNT_EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidAccountChanged';
 
 registerUserChannelHandler({
@@ -51,6 +51,38 @@ registerUserChannelHandler({
       dispatch(plaidIntegrationApi.util.invalidateTags(['Items']));
     } else if (stale) {
       dispatch(plaidIntegrationApi.util.invalidateTags(['Items', 'Transactions']));
+    }
+  },
+});
+
+/**
+ * PlaidAccountChanged: the payload is an Account plus `item_id`. The cached
+ * account of that item is replaced in place, so the balance, its label and the
+ * reading's progress update without a reload; the item's own fields and the
+ * other accounts are untouched. An item or account the cache does not hold
+ * (made in another tab) invalidates the Items tag instead.
+ */
+registerUserChannelHandler({
+  event: PLAID_ACCOUNT_EVENT,
+  handler: (payload, dispatch) => {
+    const changed = payload as AccountChangedType | null;
+    if (!changed || typeof changed.id !== 'string' || typeof changed.item_id !== 'string') return;
+
+    let replaced = false;
+    const { item_id: itemId, ...account } = changed;
+
+    dispatch(
+      plaidIntegrationApi.util.updateQueryData('getItems', undefined, (draft) => {
+        const item = draft.find((cached) => cached.id === itemId);
+        const index = item ? item.accounts.findIndex((cached) => cached.id === account.id) : -1;
+        if (!item || index < 0) return;
+        item.accounts[index] = account;
+        replaced = true;
+      }),
+    );
+
+    if (!replaced) {
+      dispatch(plaidIntegrationApi.util.invalidateTags(['Items']));
     }
   },
 });

@@ -9,6 +9,7 @@ import {
   useGetCredentialsQuery,
   useGetItemsQuery,
   useMarkRepairedMutation,
+  useReadRealtimeBalanceMutation,
   useRefreshItemMutation,
 } from './plaidIntegrationApi';
 import { LinkButton } from './components/LinkButton';
@@ -16,7 +17,7 @@ import { Logo } from './components/Logo';
 import { Money } from './components/Money';
 import { RemoveLinkDialog } from './components/RemoveLinkDialog';
 import { formatTimestamp, safeWebsiteHref } from './components/formatting';
-import type { AccountType, BankFetchType, ItemStatus, ItemType, OnDemandRefusalBody, UpdateMode } from './types';
+import type { AccountType, BankFetchType, ItemStatus, ItemType, OnDemandRefusalBody, OnDemandState, RealtimeBalanceType, UpdateMode } from './types';
 
 const SETTINGS_PATH = '/clarion-app/plaid-integration/settings';
 
@@ -45,13 +46,7 @@ const STATUS_LABELS: Record<ItemStatus, string> = {
 const REVOKE_UNCONFIRMED_NOTICE =
   "Clarion could not confirm with Plaid that access was revoked. Remove this link from your Plaid dashboard to stop Plaid's access and billing.";
 
-/** SHAPE-ONLY STUB (spec 142 Phase 4 tests; replaced by T062): the real-time balance control renders nothing yet. */
-function RealtimeBalanceControl({ account }: { account: AccountType }) {
-  void account;
-  return null;
-}
-
-function AccountRow({ account }: { account: AccountType }) {
+function AccountRow({ account, status }: { account: AccountType; status: ItemStatus }) {
   return (
     <li className="is-flex is-flex-wrap-wrap is-align-items-baseline is-column-gap-4 py-2" style={{ borderTop: '1px solid var(--bulma-border-weak)' }}>
       <span className="has-text-weight-semibold">{account.name}</span>
@@ -71,9 +66,10 @@ function AccountRow({ account }: { account: AccountType }) {
       {account.credit_limit !== null && account.credit_utilization !== null && (
         <span className="is-size-7">Utilisation: {account.credit_utilization}%</span>
       )}
+      <BalanceSourceLabel account={account} />
       {account.closed && <span className="tag is-light">Closed or no longer shared</span>}
       {account.disconnected && <span className="tag is-light">{DISCONNECTED_LABEL}</span>}
-      <RealtimeBalanceControl account={account} />
+      <RealtimeBalanceControl account={account} status={status} />
     </li>
   );
 }
@@ -132,7 +128,7 @@ const FETCH_ENDED_OUTCOMES: Record<string, string> = {
  * worker never leaves "in progress" showing. Cleared on unmount and whenever
  * the state or the bound changes.
  */
-function useInProgressRefetch(state: BankFetchType['state'], until: string | null) {
+function useInProgressRefetch(state: OnDemandState, until: string | null) {
   const dispatch = useDispatch();
 
   useEffect(() => {
@@ -226,6 +222,101 @@ function BankFetchControl({ item }: { item: ItemType }) {
         </span>
       )}
       {failed && <span className="is-size-7 has-text-grey">The fetch from the bank could not be started. Please try again.</span>}
+    </div>
+  );
+}
+
+/** Where the shown balance comes from (FR-010): a real-time reading, or Plaid's cached one. */
+function BalanceSourceLabel({ account }: { account: AccountType }) {
+  if (account.balance_source === 'realtime') {
+    return (
+      <>
+        <span className="tag is-primary is-light">Real-time</span>
+        <span className="is-size-7 has-text-grey">read {formatTimestamp(account.balance_realtime_at)}</span>
+      </>
+    );
+  }
+  const updated = account.balance_updated_at ? formatTimestamp(account.balance_updated_at) : 'not known';
+  return <span className="is-size-7 has-text-grey">Cached · Plaid last updated {updated}</span>;
+}
+
+/** Refusal reasons whose sentence is shown beside an account that cannot be read now. */
+const SHOWN_BALANCE_REFUSALS: Array<RealtimeBalanceType['reason']> = [
+  'other_node',
+  'account_not_ready',
+  'account_unavailable',
+  'unavailable',
+  'too_soon',
+];
+
+/**
+ * "Real-time balance": one billed Plaid call per request, run in the
+ * background; the result arrives as a PlaidAccountChanged push. Everything
+ * shown comes from the server's realtime_balance object; a 409 shows only its
+ * message and time.
+ */
+function RealtimeBalanceControl({ account, status }: { account: AccountType; status: ItemStatus }) {
+  const [readBalance, { isLoading }] = useReadRealtimeBalanceMutation();
+  const [refusal, setRefusal] = useState<OnDemandRefusalBody | null>(null);
+  const [failed, setFailed] = useState(false);
+  const reading = account.realtime_balance;
+  useInProgressRefetch(reading?.state ?? 'idle', reading?.in_progress_until ?? null);
+
+  // A link that needs attention or is ending cannot be read (the server refuses it as not_syncable).
+  if (!reading || account.closed || account.disconnected || status === 'needs_attention' || status === 'removing' || status === 'disconnected') {
+    return null;
+  }
+
+  const onRead = async () => {
+    setRefusal(null);
+    setFailed(false);
+    try {
+      await readBalance(account.id).unwrap();
+    } catch (error) {
+      const data = (error as { data?: Partial<OnDemandRefusalBody> } | undefined)?.data;
+      if (data && typeof data.error === 'string') {
+        setRefusal({ error: data.error, message: data.message ?? null, retry_at: data.retry_at ?? null });
+      } else {
+        setFailed(true);
+      }
+    }
+  };
+
+  const inProgress = reading.state === 'in_progress';
+  const endedMessage = reading.state === 'ended' && reading.outcome !== null && reading.outcome !== 'ok' ? reading.message : null;
+  const refusalShown = !reading.offered && !inProgress && SHOWN_BALANCE_REFUSALS.includes(reading.reason);
+  const refusalMessage = refusalShown && reading.message !== endedMessage ? reading.message : null;
+
+  return (
+    <div className="is-flex is-flex-wrap-wrap is-align-items-center is-gap-2">
+      {inProgress && <span role="status" className="tag is-primary is-light">Reading from the bank…</span>}
+      {reading.offered && !inProgress && (
+        <button
+          type="button"
+          className={`button is-small is-link is-light${isLoading ? ' is-loading' : ''}`}
+          title="Plaid bills this per request"
+          onClick={onRead}
+          disabled={isLoading}
+        >
+          Real-time balance
+        </button>
+      )}
+      {endedMessage && !inProgress && (
+        <span className="is-size-7 has-text-grey">
+          Real-time balance ended {formatTimestamp(reading.ended_at)}: {endedMessage}
+        </span>
+      )}
+      {refusalMessage && (
+        <span className="is-size-7 has-text-grey">
+          {refusalMessage} {askAgain(reading.retry_at)}
+        </span>
+      )}
+      {refusal && (
+        <span className="is-size-7 has-text-grey">
+          {refusal.message} {askAgain(refusal.retry_at)}
+        </span>
+      )}
+      {failed && <span className="is-size-7 has-text-grey">The real-time balance could not be requested. Please try again.</span>}
     </div>
   );
 }
@@ -471,7 +562,7 @@ function ItemCard({ item }: { item: ItemType }) {
       </div>
       <ul className="mt-3">
         {item.accounts.map((account) => (
-          <AccountRow key={account.id} account={account} />
+          <AccountRow key={account.id} account={account} status={item.status} />
         ))}
       </ul>
     </li>
