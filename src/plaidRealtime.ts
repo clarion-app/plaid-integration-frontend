@@ -110,3 +110,15 @@ registerUserChannelHandler({
     dispatch(plaidIntegrationApi.util.invalidateTags(['Items']));
   },
 });
+
+/** A link's investment holdings or transactions were recorded. The payload is `{ item_id }` only. */
+export const PLAID_INVESTMENTS_EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidInvestmentsChanged';
+
+registerUserChannelHandler({
+  event: PLAID_INVESTMENTS_EVENT,
+  handler: (payload, dispatch) => {
+    const changed = payload as { item_id?: unknown } | null;
+    if (!changed || typeof changed.item_id !== 'string') return;
+    dispatch(plaidIntegrationApi.util.invalidateTags(['Investments', 'Items']));
+  },
+});
