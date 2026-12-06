@@ -582,3 +582,41 @@ describe('Recurring: live updates (spec 143 T051, FR-008)', () => {
     expect(listCalls(), 'one refetch, not a reload').toHaveLength(2);
   });
 });
+
+describe('Recurring: the open detail when a download ends (spec 143 T062, US3, FR-011)', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  it('re-fetches the detail and shows the posted row in place of the pending one', async () => {
+    const pending = fixtures.transaction({ id: 'tx-pending', name: 'Gym Pending Row', date: '2026-12-01', amount: '30.0000', direction: 'out', pending: true });
+    const older = fixtures.transaction({ id: 'tx-older', name: 'Gym November', date: '2026-11-01', amount: '30.0000', direction: 'out', pending: false });
+    const posted = fixtures.transaction({ id: 'tx-posted', name: 'Gym Posted Row', date: '2026-12-02', amount: '30.0000', direction: 'out', pending: false });
+
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: [fixtures.item({ id: 'item-uuid-1', status: 'active', syncing: true })] } });
+    fakeBackend.on('GET', '/recurring', { status: 200, data: fixtures.recurringList([rent]) });
+    fakeBackend.on('GET', '/recurring/stream-out-1', { status: 200, data: fixtures.recurringDetail({ id: 'stream-out-1', description: 'BIG LANDLORD' }, [pending, older]) });
+
+    const { store } = screenAt(`${PATH}?stream=stream-out-1`);
+    const panel = await screen.findByTestId('recurring-detail');
+    await waitFor(() => expect(flat(panel)).toContain('Gym Pending Row'));
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items'), 'premise: the links are loaded, as the filters load them').toHaveLength(1));
+    expect(fakeBackend.calls('GET', '/recurring/stream-out-1')).toHaveLength(1);
+
+    // The download ends: the posted row replaces the pending one on the server.
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: [fixtures.item({ id: 'item-uuid-1', status: 'active', syncing: false })] } });
+    fakeBackend.on('GET', '/recurring/stream-out-1', { status: 200, data: fixtures.recurringDetail({ id: 'stream-out-1', description: 'BIG LANDLORD' }, [posted, older]) });
+    const handler = registeredChannelHandlers.find((h) => h.event === '.ClarionApp\\PlaidIntegration\\Events\\PlaidItemStatusChanged');
+    expect(handler, 'a handler is registered for the item status event').toBeDefined();
+    const { accounts: _omitted, ...payload } = fixtures.item({ id: 'item-uuid-1', status: 'active', syncing: false, last_success_at: '2026-12-02T10:00:00Z' });
+    await act(async () => {
+      handler!.handler(payload, store.dispatch);
+    });
+
+    await waitFor(() => expect(flat(screen.getByTestId('recurring-detail'))).toContain('Gym Posted Row'));
+    const rows = within(screen.getByTestId('recurring-detail')).getAllByTestId('recurring-detail-transaction').map((r) => flat(r));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain('Gym Posted Row');
+    expect(rows[0]).toMatch(/Posted/);
+    expect(flat(screen.getByTestId('recurring-detail'))).not.toContain('Gym Pending Row');
+    expect(fakeBackend.calls('GET', '/recurring/stream-out-1'), 'one refetch').toHaveLength(2);
+  });
+});

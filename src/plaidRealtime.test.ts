@@ -319,3 +319,59 @@ describe('plaidRealtime: PlaidRecurringStreamsChanged (spec 143 T051, FC §Realt
     expect(fakeBackend.calls('GET', '/recurring'), 'no refetch').toHaveLength(1);
   });
 });
+
+describe('plaidRealtime: a download ends or a link is disconnected, Recurring too (spec 143 T062, FC §Realtime)', () => {
+  beforeEach(() => {
+    fakeBackend.reset();
+  });
+
+  /** Links cached as a Links screen holds them, and a stream's detail subscribed as the open Recurring detail holds it. */
+  async function storeWithLinkAndOpenDetail(item: Record<string, any>) {
+    fakeBackend.on('GET', '/recurring/stream-out-1', { status: 200, data: fixtures.recurringDetail({ id: 'stream-out-1' }, []) });
+    fakeBackend.on('GET', '/recurring', { status: 200, data: { data: [], links: [] } });
+    const store = await storeWithCachedItems([item]);
+    await store.dispatch((plaidIntegrationApi.endpoints as any).getRecurringStream.initiate('stream-out-1'));
+    await store.dispatch((plaidIntegrationApi.endpoints as any).getRecurringStreams.initiate(undefined));
+    expect(fakeBackend.calls('GET', '/recurring/stream-out-1'), 'premise: the open detail was fetched once').toHaveLength(1);
+
+    return store;
+  }
+
+  it('a download that ended also refetches the open stream detail and the list', async () => {
+    const handler = handlerFor(EVENT);
+    const store = await storeWithLinkAndOpenDetail(fixtures.item({ status: 'syncing_history', syncing: true }));
+
+    const { accounts: _omitted, ...payload } = fixtures.item({ status: 'active', syncing: false, last_success_at: '2026-12-04T11:00:00Z' });
+    handler!.handler(payload, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/recurring/stream-out-1'), 'the detail refetches').toHaveLength(2));
+    await waitFor(() => expect(fakeBackend.calls('GET', '/recurring'), 'the list refetches').toHaveLength(2));
+    expect(fakeBackend.calls('GET', '/items'), 'the links refetch as before').toHaveLength(2);
+  });
+
+  it('a link that became disconnected also refetches the open stream detail', async () => {
+    const handler = handlerFor(EVENT);
+    const store = await storeWithLinkAndOpenDetail(fixtures.item({ status: 'removing', syncing: false }));
+
+    const { accounts: _omitted, ...payload } = fixtures.item({ status: 'disconnected', syncing: false });
+    handler!.handler(payload, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/recurring/stream-out-1')).toHaveLength(2));
+    expect(fakeBackend.calls('GET', '/items'), 'the links refetch as before').toHaveLength(2);
+  });
+
+  it('a download that merely started refetches neither the detail nor the list, and an id it does not hold only the links', async () => {
+    const handler = handlerFor(EVENT);
+    const store = await storeWithLinkAndOpenDetail(fixtures.item({ status: 'active', syncing: false }));
+
+    const { accounts: _omitted, ...started } = fixtures.item({ status: 'active', syncing: true });
+    handler!.handler(started, store.dispatch);
+    const { accounts: _also, ...elsewhere } = fixtures.item({ id: 'item-uuid-linked-in-another-tab' });
+    handler!.handler(elsewhere, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(fakeBackend.calls('GET', '/recurring/stream-out-1')).toHaveLength(1);
+    expect(fakeBackend.calls('GET', '/recurring')).toHaveLength(1);
+  });
+});
