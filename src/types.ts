@@ -241,6 +241,8 @@ export interface ItemType {
   consented_products: string[];
   consented_products_at: string | null;
   liabilities: LiabilityStatus;
+  /** Absent on an item from a peer or an older node: every read is `item.investments?.…`. */
+  investments?: InvestmentStatus;
   accounts: AccountType[];
 }
 
@@ -416,4 +418,105 @@ export interface RecurringQueryArgs {
 
 export interface RecurringChangedType {
   item_id: string;
+}
+
+/** What the screen says about one link's investments (the Item's `investments` block). */
+export interface InvestmentStatus {
+  state:
+    | 'removed'
+    | 'other_node'
+    | 'paused'
+    | 'not_applicable'
+    | 'waiting'
+    | 'unavailable'
+    | 'not_consented'
+    | 'checking'
+    | 'not_ready'
+    | 'failed'
+    | 'downloading'
+    | 'current';
+  reason: 'plan' | 'institution' | null;
+  failed_part: 'holdings' | 'transactions' | 'both' | null;
+  message: string | null;
+  holdings_received_at: string | null;
+  transactions_received_at: string | null;
+  checked_at: string | null;
+  next_check_at: string | null;
+  consent_offered: boolean;
+}
+
+export interface SecurityType {
+  id: string;
+  name: string | null;
+  ticker_symbol: string | null;
+  type: string | null;
+  currency_code: string | null;
+  currency_is_official: boolean;
+}
+
+/** One holding; every number is a decimal string and null means "not known". */
+export interface HoldingType {
+  security: SecurityType | null;
+  quantity: string | null;
+  price: string | null;
+  price_as_of: string | null;
+  value: string | null;
+  cost_basis: string | null;
+  currency_code: string | null;
+  currency_is_official: boolean;
+}
+
+export interface InvestmentAccountType {
+  id: string;
+  item_id: string;
+  name: string | null;
+  mask: string | null;
+  type: string | null;
+  subtype: string | null;
+  current_balance: string | null;
+  available_balance: string | null;
+  currency_code: string | null;
+  currency_is_official: boolean;
+  holdings_received_at: string | null;
+  transactions_received_at: string | null;
+  holdings_truncated: boolean;
+  holdings: HoldingType[];
+  link_removed: boolean;
+}
+
+export interface InvestmentLinkType extends InvestmentStatus {
+  item_id: string;
+  institution_name: string | null;
+}
+
+export interface InvestmentsAnswer {
+  data: InvestmentAccountType[];
+  links: InvestmentLinkType[];
+}
+
+export interface InvestmentQueryArgs {
+  item_id?: string;
+  account_id?: string;
+}
+
+export interface InvestmentTransactionType {
+  id: string;
+  account_id: string;
+  item_id: string;
+  date: string;
+  type: string | null;
+  subtype: string | null;
+  security: SecurityType | null;
+  description: string | null;
+  quantity: string | null;
+  price: string | null;
+  amount: string | null;
+  fees: string | null;
+  currency_code: string | null;
+  currency_is_official: boolean;
+}
+
+export interface InvestmentTransactionsAnswer {
+  data: InvestmentTransactionType[];
+  meta: { page: number; per_page: number; total: number };
 }

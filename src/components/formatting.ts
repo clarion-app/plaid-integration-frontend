@@ -50,3 +50,31 @@ export function safeWebsiteHref(value: string | null | undefined): string | null
     return null;
   }
 }
+
+const DECIMAL_STRING = /^([+-]?)(\d+)(?:\.(\d+))?$/;
+
+/**
+ * A decimal string as people read it: thousands grouped, trailing zeros past
+ * the second decimal dropped, at least two decimals kept, the sign kept.
+ * Works on the digits of the string and never converts it to a number, so a
+ * value a double cannot hold comes out digit for digit. A value that is not a
+ * plain decimal string is returned as it was given.
+ */
+export function formatDecimal(value: string): string {
+  const match = DECIMAL_STRING.exec(value.trim());
+  if (!match) return value;
+
+  const [, sign, rawInteger, rawFraction = ''] = match;
+  const integer = rawInteger.replace(/^0+(?=\d)/, '');
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const fraction = rawFraction.replace(/0+$/, '').padEnd(2, '0');
+
+  return `${sign === '-' ? '\u2212' : ''}${grouped}.${fraction}`;
+}
+
+/** A `Y-m-d` date as the browser shows a date, with no time-zone shift; anything else is returned as given. */
+export function formatDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return value;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).toLocaleDateString();
+}

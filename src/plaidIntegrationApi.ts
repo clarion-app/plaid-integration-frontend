@@ -6,6 +6,8 @@ import type {
   CreateItemPayload,
   CreateLinkTokenPayload,
   CredentialsType,
+  InvestmentQueryArgs,
+  InvestmentsAnswer,
   ItemType,
   LinkTokenType,
   MarkRepairedPayload,
@@ -31,7 +33,7 @@ import type {
 export const plaidIntegrationApi = createApi({
   reducerPath: 'clarion-app-plaid-integration-api',
   baseQuery: createBaseQuery({ routePrefix: '/api/clarion-app/plaid-integration', backendConfig: backend }),
-  tagTypes: ['Credentials', 'Items', 'Transactions', 'Recurring'],
+  tagTypes: ['Credentials', 'Items', 'Transactions', 'Recurring', 'Investments'],
   endpoints: (build) => ({
     getCredentials: build.query<CredentialsType, void>({
       query: () => '/credentials',
@@ -143,7 +145,7 @@ export const plaidIntegrationApi = createApi({
       }),
       transformResponse: (response: { data: ItemType }) => response.data,
       // A removal with its data drops the link's recurring streams too.
-      invalidatesTags: ['Items', 'Transactions', 'Recurring'],
+      invalidatesTags: ['Items', 'Transactions', 'Recurring', 'Investments'],
     }),
 
     getTransactions: build.query<TransactionPageType, TransactionQueryArgs | void>({
@@ -155,6 +157,12 @@ export const plaidIntegrationApi = createApi({
     getRecurringStreams: build.query<RecurringListType, RecurringQueryArgs | void>({
       query: (args) => ({ url: '/recurring', params: args ?? {} }),
       providesTags: ['Recurring'],
+    }),
+
+    /** GET /investments: the owner's investment accounts with their holdings, and the status of each link. Read-only; nothing here asks Plaid. */
+    getInvestments: build.query<InvestmentsAnswer, InvestmentQueryArgs | void>({
+      query: (args) => ({ url: '/investments', params: args ?? {} }),
+      providesTags: ['Investments'],
     }),
 
     /** GET /recurring/{id}: one stream with the transactions it groups, newest first. */
@@ -181,4 +189,5 @@ export const {
   useGetTransactionsQuery,
   useGetRecurringStreamsQuery,
   useGetRecurringStreamQuery,
+  useGetInvestmentsQuery,
 } = plaidIntegrationApi;

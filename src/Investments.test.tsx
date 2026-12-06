@@ -135,8 +135,9 @@ describe('Investments: what an account shows', () => {
 
     renderAtRoute(<Investments />, PATH);
 
-    expect(await screen.findByText('Alpha Bank')).toBeInTheDocument();
-    expect(screen.getByText('Beta Bank')).toBeInTheDocument();
+    // The filter's options carry the same names, so the group is found by its heading.
+    expect(await screen.findByRole('heading', { name: 'Alpha Bank' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Beta Bank' })).toBeInTheDocument();
     const alpha = (await accountCard('Alpha Account')).closest('[data-testid], section, li') as HTMLElement;
     expect(alpha).toBeTruthy();
   });

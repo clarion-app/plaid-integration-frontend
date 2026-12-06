@@ -14,6 +14,7 @@ import {
 } from './plaidIntegrationApi';
 import { ConsentControl } from './components/ConsentControl';
 import { LinkButton } from './components/LinkButton';
+import { InvestmentSentence } from './components/InvestmentSentence';
 import { LiabilityDetail } from './components/LiabilityDetail';
 import { Logo } from './components/Logo';
 import { Money } from './components/Money';
@@ -583,6 +584,7 @@ function ItemCard({ item }: { item: ItemType }) {
       )}
       <HealthPanel item={item} />
       <LiabilitySentence item={item} />
+      <InvestmentSentence status={item.investments} />
       {item.revoke_unconfirmed && <div className="notification is-warning is-light py-2 px-3 mt-3 mb-0 is-size-7">{REVOKE_UNCONFIRMED_NOTICE}</div>}
       <div className="is-flex is-flex-wrap-wrap is-align-items-center is-gap-2 mt-3">
         <RefreshControl item={item} />
