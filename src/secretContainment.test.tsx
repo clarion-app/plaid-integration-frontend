@@ -214,3 +214,56 @@ describe('secretContainment — no logo address reaches the browser (spec 141)',
     }
   });
 });
+
+describe('secretContainment — the on-demand answers show only their message (spec 142)', () => {
+  const TOKEN = 'access-sandbox-SENTINEL-142';
+  const KEY = 'SENTINEL-PLAID-SECRET-142';
+  const PLAN = 'Your Plaid account does not include fetching from the bank on demand. Ask Plaid to enable Transactions Refresh, or wait for the automatic download.';
+  const READING = 'The real-time balance reading did not complete. You can try again later.';
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    sessionStorage.clear();
+    localStorage.clear();
+  });
+
+  it('secret-like strings in unexpected fields of bank_fetch, realtime_balance and a 409 body are never rendered', async () => {
+    const leaky = { access_token: TOKEN, secret: KEY, error_message: `Plaid stand-in rejected ${KEY}`, display_message: `<b>${TOKEN}</b>`, request_id: TOKEN };
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            bank_fetch: fixtures.bankFetch({ offered: true, state: 'ended', ended_at: '2026-12-05T10:02:00Z', outcome: 'failed', message: PLAN, ...leaky }),
+            accounts: [
+              fixtures.account({
+                realtime_balance: fixtures.realtimeBalance({ offered: true, state: 'ended', ended_at: '2026-12-05T10:02:00Z', outcome: 'failed', message: READING, ...leaky }),
+                ...leaky,
+              }),
+            ],
+          }),
+        ],
+      },
+    });
+    fakeBackend.onBankFetch('item-uuid-1', { status: 409, data: { error: 'unavailable', message: PLAN, retry_at: '2026-12-06T10:00:00Z', ...leaky } });
+    fakeBackend.onRealtimeBalance('acc-uuid-1', { status: 409, data: { error: 'unavailable', message: READING, retry_at: '2026-12-06T10:00:00Z', ...leaky } });
+
+    renderAtRoute(<Links />, '/clarion-app/plaid-integration/links');
+
+    expect(await screen.findByText(/Fetch from the bank ended/)).toHaveTextContent(PLAN);
+    expect(screen.getByText(new RegExp(READING.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /fetch from bank/i }));
+    await user.click(await screen.findByRole('button', { name: /^real-time balance$/i }));
+    await waitFor(() => expect(fakeBackend.calls('POST', '/items/item-uuid-1/bank-fetch')).toHaveLength(1));
+    await waitFor(() => expect(fakeBackend.calls('POST', '/accounts/acc-uuid-1/realtime-balance')).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByText(/You can ask again at/).length).toBeGreaterThanOrEqual(2));
+
+    const html = document.body.innerHTML;
+    for (const secretLike of [TOKEN, KEY, 'Plaid stand-in rejected']) {
+      expect(html, `the DOM carries ${secretLike}`).not.toContain(secretLike);
+    }
+    expect(document.body.querySelector('b'), 'markup in an unexpected field is never rendered').toBeNull();
+  });
+});

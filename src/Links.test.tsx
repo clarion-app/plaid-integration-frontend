@@ -1587,3 +1587,160 @@ describe('Links real-time balance (spec 142, FC §Links AccountRow, FR-010, FR-0
     });
   });
 });
+
+describe('Links not available and failed answers (spec 142 US3, FC §Links, FR-019 to FR-024)', () => {
+  const ITEM = 'item-uuid-1';
+  const ACCOUNT = 'acc-uuid-1';
+  const FETCH = `/items/${ITEM}/bank-fetch`;
+  const READ = `/accounts/${ACCOUNT}/realtime-balance`;
+  const RETRY_AT = '2026-12-06T10:00:00Z';
+  const ENDED_AT = '2026-12-05T10:02:00Z';
+  const PLAN_FETCH = 'Your Plaid account does not include fetching from the bank on demand. Ask Plaid to enable Transactions Refresh, or wait for the automatic download.';
+  const PLAN_READING = 'Your Plaid account does not include real-time balance. Ask Plaid to enable it, or use the cached balance.';
+  const LOGIN_MESSAGE = 'Your institution needs you to sign in again to keep downloading.';
+  const re = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const when = (iso: string) => new Date(iso).toLocaleString();
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    vi.useRealTimers();
+    sessionStorage.clear();
+  });
+
+  function listFetch(bankFetch: Record<string, unknown>, itemOverrides: Record<string, unknown> = {}) {
+    withKeys([fixtures.item({ bank_fetch: fixtures.bankFetch(bankFetch), ...itemOverrides })]);
+  }
+
+  function listReading(realtime: Record<string, unknown>, itemOverrides: Record<string, unknown> = {}) {
+    withKeys([fixtures.item({ accounts: [fixtures.account({ realtime_balance: fixtures.realtimeBalance(realtime) })], ...itemOverrides })]);
+  }
+
+  async function row() {
+    return (await screen.findByText('Checking')).closest('li') as HTMLElement;
+  }
+
+  describe('a fetch that is not offered because Plaid said it is not available', () => {
+    it('shows the memo\'s sentence and "You can ask again at {retry_at}" and offers no button', async () => {
+      listFetch({ offered: false, reason: 'unavailable', message: PLAN_FETCH, retry_at: RETRY_AT });
+
+      renderAtRoute(<Links />, PATH);
+
+      expect(await screen.findByText(re(PLAN_FETCH))).toBeInTheDocument();
+      expect(screen.getByText(/You can ask again at/)).toHaveTextContent(when(RETRY_AT));
+      expect(screen.queryByRole('button', { name: /fetch from bank/i })).not.toBeInTheDocument();
+    });
+
+    it('right after the answer (ended, unavailable), shows the sentence and the time to ask again, with the ended line', async () => {
+      listFetch({ offered: false, reason: 'unavailable', state: 'ended', ended_at: ENDED_AT, outcome: 'unavailable', message: PLAN_FETCH, retry_at: RETRY_AT });
+
+      renderAtRoute(<Links />, PATH);
+
+      const ended = await screen.findByText(/Fetch from the bank ended/);
+      expect(ended).toHaveTextContent(`Fetch from the bank ended ${when(ENDED_AT)}: ${PLAN_FETCH}`);
+      expect(screen.getByText(/You can ask again at/)).toHaveTextContent(when(RETRY_AT));
+      expect(screen.queryByRole('button', { name: /fetch from bank/i })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('a reading that is not offered because Plaid said it is not available', () => {
+    it('shows the memo\'s sentence and "You can ask again at {retry_at}" and offers no button', async () => {
+      listReading({ offered: false, reason: 'unavailable', message: PLAN_READING, retry_at: RETRY_AT });
+
+      renderAtRoute(<Links />, PATH);
+      const li = await row();
+
+      expect(within(li).getByText(re(PLAN_READING))).toBeInTheDocument();
+      expect(within(li).getByText(/You can ask again at/)).toHaveTextContent(when(RETRY_AT));
+      expect(within(li).queryByRole('button', { name: /real-time balance/i })).not.toBeInTheDocument();
+    });
+
+    it('right after the answer (ended, unavailable), still shows the time to ask again beside the sentence', async () => {
+      listReading({ offered: false, reason: 'unavailable', state: 'ended', ended_at: ENDED_AT, outcome: 'unavailable', message: PLAN_READING, retry_at: RETRY_AT });
+
+      renderAtRoute(<Links />, PATH);
+      const li = await row();
+
+      expect(within(li).getByText(re(PLAN_READING))).toBeInTheDocument();
+      expect(within(li).getByText(/You can ask again at/), 'the time is not lost because the ended line repeats the sentence').toHaveTextContent(when(RETRY_AT));
+      expect(within(li).queryByRole('button', { name: /real-time balance/i })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('a 409 unavailable from the mutation', () => {
+    it('for the fetch shows its sentence and time and nothing else', async () => {
+      listFetch({});
+      fakeBackend.onBankFetch(ITEM, { status: 409, data: { error: 'unavailable', message: PLAN_FETCH, retry_at: RETRY_AT } });
+
+      renderAtRoute(<Links />, PATH);
+      await userEvent.setup().click(await screen.findByRole('button', { name: /fetch from bank/i }));
+
+      await waitFor(() => expect(fakeBackend.calls('POST', FETCH)).toHaveLength(1));
+      expect(await screen.findByText(re(PLAN_FETCH))).toBeInTheDocument();
+      expect(screen.getByText(/You can ask again at/)).toHaveTextContent(when(RETRY_AT));
+      expect(screen.queryByText(/Fetch from the bank ended|could not be started|did not complete/)).not.toBeInTheDocument();
+    });
+
+    it('for the reading shows its sentence and time and nothing else', async () => {
+      listReading({});
+      fakeBackend.onRealtimeBalance(ACCOUNT, { status: 409, data: { error: 'unavailable', message: PLAN_READING, retry_at: RETRY_AT } });
+
+      renderAtRoute(<Links />, PATH);
+      await userEvent.setup().click(await screen.findByRole('button', { name: /^real-time balance$/i }));
+
+      await waitFor(() => expect(fakeBackend.calls('POST', READ)).toHaveLength(1));
+      const li = await row();
+      expect(await within(li).findByText(re(PLAN_READING))).toBeInTheDocument();
+      expect(within(li).getByText(/You can ask again at/)).toHaveTextContent(when(RETRY_AT));
+      expect(li.textContent).not.toMatch(/ended|could not be requested|did not complete/);
+    });
+  });
+
+  describe('ended outcomes show the server\'s message', () => {
+    it.each([
+      ['unavailable', PLAN_FETCH],
+      ['failed', 'Plaid did not accept your Plaid keys, so the fetch from the bank did not complete. Check your keys in Plaid settings.'],
+      ['link_error', LOGIN_MESSAGE],
+    ])('a fetch ended %s reads "Fetch from the bank ended {time}:" then its message', async (outcome, message) => {
+      listFetch({ offered: true, state: 'ended', ended_at: ENDED_AT, outcome, message });
+
+      renderAtRoute(<Links />, PATH);
+
+      const line = await screen.findByText(/Fetch from the bank ended/);
+      expect(line).toHaveTextContent(`Fetch from the bank ended ${when(ENDED_AT)}: ${message}`);
+    });
+
+    it.each([
+      ['unavailable', PLAN_READING],
+      ['failed', 'Plaid did not accept your Plaid keys, so the real-time balance reading did not complete. Check your keys in Plaid settings.'],
+      ['link_error', LOGIN_MESSAGE],
+      ['account_missing', 'This account is no longer shared by the link, so its balance could not be read.'],
+    ])('a reading ended %s shows its message and the time it ended', async (outcome, message) => {
+      listReading({ offered: true, state: 'ended', ended_at: ENDED_AT, outcome, message });
+
+      renderAtRoute(<Links />, PATH);
+      const li = await row();
+
+      const line = within(li).getByText(re(message));
+      expect(line).toHaveTextContent(when(ENDED_AT));
+    });
+  });
+
+  describe('a link error', () => {
+    it('leaves the link showing its own status, warning and Repair, and offers neither on-demand action', async () => {
+      listFetch(
+        { offered: false, reason: 'not_syncable', state: 'ended', ended_at: ENDED_AT, outcome: 'link_error', message: LOGIN_MESSAGE },
+        { status: 'needs_attention', attention_reason: 'ITEM_LOGIN_REQUIRED', message: LOGIN_MESSAGE },
+      );
+
+      renderAtRoute(<Links />, PATH);
+
+      const card = within(await screen.findByTestId(`item-${ITEM}`));
+      expect(card.getByText('Needs attention')).toHaveClass('tag');
+      expect(card.getAllByText(re(LOGIN_MESSAGE)).length, 'the link\'s message is shown').toBeGreaterThanOrEqual(1);
+      expect(card.getByRole('button', { name: /^repair$/i })).toBeInTheDocument();
+      expect(card.queryByRole('button', { name: /fetch from bank/i })).not.toBeInTheDocument();
+      expect(card.queryByRole('button', { name: /real-time balance/i })).not.toBeInTheDocument();
+      expect(card.queryByRole('button', { name: /refresh now/i })).not.toBeInTheDocument();
+    });
+  });
+});
