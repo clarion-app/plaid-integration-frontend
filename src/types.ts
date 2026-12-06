@@ -35,10 +35,10 @@ export interface CreateLinkTokenPayload {
 export type UpdateMode = 'repair' | 'accounts' | 'consent';
 
 /** A product the consent step can add to an existing link. */
-export type ConsentProduct = 'liabilities';
+export type ConsentProduct = 'liabilities' | 'investments';
 
 /** The products the browser knows how to ask for; a stored context naming any other is refused. */
-export const CONSENT_PRODUCTS: readonly ConsentProduct[] = ['liabilities'];
+export const CONSENT_PRODUCTS: readonly ConsentProduct[] = ['liabilities', 'investments'];
 
 /** POST /items/{id}/repaired: body {mode} (and {product} for mode 'consent'). */
 export interface MarkRepairedPayload {

@@ -213,7 +213,7 @@ describe('OAuthReturn', () => {
     it.each([
       ['no item id', { link_token: TOKEN, mode: 'consent', product: 'liabilities' }],
       ['no product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID }],
-      ['an unknown product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'investments' }],
+      ['an unknown product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' }],
     ])('a consent context with %s starts nothing and posts nothing', async (_name, context) => {
       storeContext(context);
 

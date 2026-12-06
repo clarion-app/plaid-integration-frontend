@@ -132,7 +132,7 @@ export const plaidIntegrationApi = createApi({
         method: 'POST',
         body: mode === 'consent' ? { mode, product } : { mode },
       }),
-      invalidatesTags: ['Items'],
+      invalidatesTags: ['Items', 'Investments'],
     }),
 
     /**

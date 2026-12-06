@@ -2058,7 +2058,7 @@ describe('Links consent step', () => {
       ['no item id', { link_token: CONSENT_TOKEN, mode: 'consent', product: 'liabilities' }],
       ['an empty item id', { link_token: CONSENT_TOKEN, mode: 'consent', item_id: '', product: 'liabilities' }],
       ['no product', { link_token: CONSENT_TOKEN, mode: 'consent', item_id: ITEM_ID }],
-      ['an unknown product', { link_token: CONSENT_TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'investments' }],
+      ['an unknown product', { link_token: CONSENT_TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' }],
       ['a product that is not a string', { link_token: CONSENT_TOKEN, mode: 'consent', item_id: ITEM_ID, product: ['liabilities'] }],
       ['a tampered mode', { link_token: CONSENT_TOKEN, mode: 'consent;drop', item_id: ITEM_ID, product: 'liabilities' }],
     ])('refuses a consent context with %s', (_name, context) => {

@@ -43,7 +43,7 @@ describe('OAuthReturn via its declared route', () => {
 
   it.each([
     ['without an item id', { link_token: 'link-sandbox-route', mode: 'consent', product: 'liabilities' }],
-    ['with an unknown product', { link_token: 'link-sandbox-route', mode: 'consent', item_id: 'item-uuid-1', product: 'investments' }],
+    ['with an unknown product', { link_token: 'link-sandbox-route', mode: 'consent', item_id: 'item-uuid-1', product: 'statements' }],
   ])('a stored consent context %s is refused: "Nothing to resume" and no request', async (_name, context) => {
     sessionStorage.setItem('clarion-app.plaid-integration.link', JSON.stringify(context));
 

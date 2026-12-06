@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { usePlaidLink } from 'react-plaid-link';
 import { useCreateItemMutation, useMarkRepairedMutation } from './plaidIntegrationApi';
 import { LINK_CONTEXT_KEY, readLinkContext, type LinkContext } from './components/LinkButton';
+import { GRANTED_FALLBACKS } from './components/ConsentControl';
 
 const LINKS_PATH = '/clarion-app/plaid-integration/links';
 
@@ -32,7 +33,7 @@ export function OAuthReturn() {
           if (context.mode === 'consent') {
             const result = await markRepaired({ id: context.item_id, mode: 'consent', product: context.product }).unwrap();
             const message = result.consent?.message;
-            setOutcome(typeof message === 'string' && message !== '' ? message : result.consent?.outcome === 'granted' ? 'Liability details added.' : 'Done.');
+            setOutcome(typeof message === 'string' && message !== '' ? message : result.consent?.outcome === 'granted' ? GRANTED_FALLBACKS[context.product ?? 'liabilities'] : 'Done.');
             return;
           }
           await markRepaired({ id: context.item_id, mode: context.mode }).unwrap();
