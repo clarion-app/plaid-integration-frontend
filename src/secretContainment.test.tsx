@@ -26,6 +26,7 @@ import { PlaidSettings } from './PlaidSettings';
 import { Links } from './Links';
 import { Transactions } from './Transactions';
 import { Recurring } from './Recurring';
+import { Investments } from './Investments';
 
 const PATH = '/clarion-app/plaid-integration/settings';
 const SENTINEL_SECRET = 'SENTINEL-PLAID-SECRET-137';
@@ -447,6 +448,101 @@ describe('secretContainment — the liability detail shows only documented field
     await userEvent.setup().click(await screen.findByRole('button', { name: /add liability details/i }));
 
     expect(await screen.findByText(new RegExp(PLAN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
+    expectNothingLeaked();
+  });
+});
+
+describe('secretContainment — the investments screens show only documented fields (spec 145)', () => {
+  const TOKEN = 'access-sandbox-SENTINEL-145';
+  const KEY = 'SENTINEL-PLAID-SECRET-145';
+  const SENTENCE = 'Clarion could not reach Plaid, so holdings could not be updated. Clarion will try again later.';
+  const PLAN = 'Your Plaid account does not include investment details. Ask Plaid to enable it.';
+  const INVESTMENTS = '/clarion-app/plaid-integration/investments';
+  const LINKS = '/clarion-app/plaid-integration/links';
+
+  // Unexpected fields on the status, the accounts, the holdings and the consent answers, each carrying token-like text.
+  const leaky = {
+    access_token: TOKEN,
+    cusip: `CUSIP-${KEY}`,
+    last_error_code: `CODE-${KEY}`,
+    error_message: `Plaid stand-in rejected the request made with secret ${KEY} and access_token ${TOKEN}.`,
+    display_message: `<b>${TOKEN}</b>`,
+    x_unknown_key: `${KEY}-${TOKEN}`,
+  };
+  const forbidden = [TOKEN, KEY, 'Plaid stand-in rejected', 'CUSIP-', 'CODE-'];
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    sessionStorage.clear();
+    localStorage.clear();
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+  });
+
+  const expectNothingLeaked = (store?: TestStore) => {
+    const html = document.body.innerHTML;
+    for (const text of forbidden) expect(html, `the DOM carries ${text}`).not.toContain(text);
+    expect(document.body.querySelector('b'), 'markup in an unexpected field is never rendered').toBeNull();
+    for (const text of forbidden) {
+      expect(JSON.stringify({ ...sessionStorage }), 'sessionStorage').not.toContain(text);
+      expect(JSON.stringify({ ...localStorage }), 'localStorage').not.toContain(text);
+    }
+    void store;
+  };
+
+  it('an answer whose link status, accounts, holdings and securities carry unexpected fields renders none of them', async () => {
+    fakeBackend.on('GET', '/investments', {
+      status: 200,
+      data: fixtures.investmentsAnswer(
+        [fixtures.investmentAccount({ ...leaky, holdings: [fixtures.holding({ ...leaky, security: fixtures.security({ ...leaky }) })] })],
+        [fixtures.investmentLink({ state: 'failed', failed_part: 'holdings', message: SENTENCE, ...leaky })],
+      ),
+    });
+
+    renderAtRoute(<Investments />, INVESTMENTS);
+
+    expect(await screen.findByText(SENTENCE)).toBeInTheDocument();
+    expect(await screen.findByText('Fixture Index Fund')).toBeInTheDocument();
+    expectNothingLeaked();
+  });
+
+  it('a link card whose investments status carries unexpected fields shows only its sentence and times', async () => {
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: { data: [fixtures.item({ investments: fixtures.investmentStatus({ state: 'failed', failed_part: 'holdings', message: SENTENCE, ...leaky }) })] },
+    });
+
+    renderAtRoute(<Links />, LINKS);
+
+    expect(await screen.findByText(SENTENCE)).toBeInTheDocument();
+    expectNothingLeaked();
+  });
+
+  it('a consent start the plan refuses shows the server\'s sentence and nothing of its unexpected fields', async () => {
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: { data: [fixtures.item({
+        investments: fixtures.investmentStatus({ state: 'not_consented', consent_offered: true, message: 'Add investment details to see the holdings and activity of this link\'s investment accounts.', holdings_received_at: null, transactions_received_at: null, checked_at: null }),
+        accounts: [fixtures.account({ type: 'investment', subtype: 'brokerage' })],
+      })] },
+    });
+    fakeBackend.onConsentStart({
+      status: 409,
+      data: { error: 'product_unavailable', reason: 'plan', message: PLAN, retry_at: '2026-12-07T09:00:01Z', ...leaky },
+    });
+
+    renderAtRoute(<Links />, LINKS);
+    await userEvent.setup().click(await screen.findByRole('button', { name: /add investment details/i }));
+
+    expect(await screen.findByText(new RegExp(PLAN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
+    expectNothingLeaked();
+  });
+
+  it('a failed investments request shows nothing of its error body', async () => {
+    fakeBackend.on('GET', '/investments', { status: 502, data: { message: `Plaid stand-in rejected ${KEY}`, access_token: TOKEN, ...leaky } });
+
+    renderAtRoute(<Investments />, INVESTMENTS);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/investments').length).toBeGreaterThan(0));
     expectNothingLeaked();
   });
 });

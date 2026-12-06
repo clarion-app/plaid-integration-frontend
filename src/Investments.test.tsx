@@ -306,6 +306,114 @@ describe('Investments: what the link says', () => {
   });
 });
 
+describe('Investments: every failure sentence of the server (spec 145 US6)', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  const HOLDINGS_AT = '2026-12-05T09:00:00Z';
+  const TRANSACTIONS_AT = '2026-12-04T08:00:00Z';
+  const stamp = (iso: string) => new Date(iso).toLocaleString();
+
+  const sentences: Array<[string, string]> = [
+    ['keys, holdings', 'Plaid did not accept your Plaid keys, so holdings could not be updated. Check your keys in Plaid settings.'],
+    ['keys, transactions', 'Plaid did not accept your Plaid keys, so investment transactions could not be updated. Check your keys in Plaid settings.'],
+    ['rate limit, holdings', 'Plaid asked Clarion to slow down, so holdings could not be updated. Clarion will try again later.'],
+    ['rate limit, transactions', 'Plaid asked Clarion to slow down, so investment transactions could not be updated. Clarion will try again later.'],
+    ['institution down, holdings', 'Your institution did not respond, so holdings could not be updated. Clarion will try again later.'],
+    ['institution down, transactions', 'Your institution did not respond, so investment transactions could not be updated. Clarion will try again later.'],
+    ['unreachable, holdings', 'Clarion could not reach Plaid, so holdings could not be updated. Clarion will try again later.'],
+    ['unreachable, transactions', 'Clarion could not reach Plaid, so investment transactions could not be updated. Clarion will try again later.'],
+    ['plain, holdings', 'Holdings could not be updated. Clarion will try again later.'],
+    ['plain, transactions', 'Investment transactions could not be updated. Clarion will try again later.'],
+  ];
+
+  it.each(sentences)('shows %s exactly as the server sent it, with when the part was last updated', async (_name, message) => {
+    const part = message.includes('transactions') ? 'transactions' : 'holdings';
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount()], [
+      fixtures.investmentLink({ state: 'failed', failed_part: part, message, holdings_received_at: HOLDINGS_AT, transactions_received_at: TRANSACTIONS_AT }),
+    ]));
+
+    renderAtRoute(<Investments />, PATH);
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByText(/^Last updated /).textContent).toBe(`Last updated ${stamp(part === 'transactions' ? TRANSACTIONS_AT : HOLDINGS_AT)}`);
+  });
+
+  it('uses the time of the failed part: holdings for holdings, transactions for transactions, and "never" for a part never received', async () => {
+    const message = 'Investment transactions could not be updated. Clarion will try again later.';
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount()], [
+      fixtures.investmentLink({ state: 'failed', failed_part: 'transactions', message, holdings_received_at: HOLDINGS_AT, transactions_received_at: null }),
+    ]));
+    renderAtRoute(<Investments />, PATH);
+    await screen.findByText(message);
+    expect(screen.getByText(/^Last updated never$/), 'the holdings time is not the transactions time').toBeInTheDocument();
+  });
+
+  it('for both parts shows the time only when both were ever received, else "never"', async () => {
+    const message = 'Clarion could not reach Plaid, so investment transactions could not be updated. Clarion will try again later.';
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount()], [
+      fixtures.investmentLink({ state: 'failed', failed_part: 'both', message, holdings_received_at: HOLDINGS_AT, transactions_received_at: TRANSACTIONS_AT }),
+    ]));
+    const first = renderAtRoute(<Investments />, PATH);
+    await screen.findByText(message);
+    expect(screen.getByText(/^Last updated /).textContent).toBe(`Last updated ${stamp(HOLDINGS_AT)}`);
+    first.unmount();
+
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount()], [
+      fixtures.investmentLink({ state: 'failed', failed_part: 'both', message, holdings_received_at: HOLDINGS_AT, transactions_received_at: null }),
+    ]));
+    renderAtRoute(<Investments />, PATH);
+    await screen.findByText(message);
+    expect(screen.getByText(/^Last updated never$/)).toBeInTheDocument();
+  });
+
+  it('shows "Last updated" for a failed link only, and no date for a failure whose server date is null', async () => {
+    const message = 'Plaid is still preparing this link\'s investment history. Clarion will check again later.';
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount()], [fixtures.investmentLink({ state: 'not_ready', failed_part: null, message })]));
+    renderAtRoute(<Investments />, PATH);
+    await screen.findByText(message);
+    expect(screen.queryByText(/Last updated/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Clarion will check again on/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['plan', 'Your Plaid account does not include investment details. Ask Plaid to enable it.', '2026-12-07T09:00:01Z'],
+    ['institution', 'This institution does not offer investment details.', '2026-12-13T09:00:01Z'],
+  ])('shows "Clarion will check again on {date}" from next_check_at for a %s answer', async (reason, message, next) => {
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount()], [
+      fixtures.investmentLink({ state: 'unavailable', reason, message, next_check_at: next }),
+    ]));
+
+    renderAtRoute(<Investments />, PATH);
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByText(`Clarion will check again on ${new Date(next).toLocaleDateString()}`)).toBeInTheDocument();
+    expect(screen.queryByText(/Last updated/)).not.toBeInTheDocument();
+  });
+
+  it('shows the consent sentence of a refused request without a date, and the screen points at the Linked accounts screen', async () => {
+    const message = 'This link has not granted investment details. Use Add investment details to grant them.';
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount({ holdings: [], holdings_received_at: null })], [
+      fixtures.investmentLink({ state: 'not_consented', message, consent_offered: true, next_check_at: null }),
+    ]));
+
+    renderAtRoute(<Investments />, PATH);
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(/Clarion will check again on/)).not.toBeInTheDocument();
+  });
+
+  it('a failed link still shows the holdings that were received before it', async () => {
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount()], [
+      fixtures.investmentLink({ state: 'failed', failed_part: 'transactions', message: 'Investment transactions could not be updated. Clarion will try again later.' }),
+    ]));
+
+    renderAtRoute(<Investments />, PATH);
+
+    const card = await accountCard('Fixture Brokerage');
+    expect(within(card).getByText('Fixture Index Fund')).toBeInTheDocument();
+  });
+});
+
 describe('Investments: a link removed from the Linked accounts screen', () => {
   beforeEach(() => fakeBackend.reset());
 
