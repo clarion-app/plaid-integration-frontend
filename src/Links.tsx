@@ -286,6 +286,8 @@ function RealtimeBalanceControl({ account, status }: { account: AccountType; sta
   const endedMessage = reading.state === 'ended' && reading.outcome !== null && reading.outcome !== 'ok' ? reading.message : null;
   const refusalShown = !reading.offered && !inProgress && SHOWN_BALANCE_REFUSALS.includes(reading.reason);
   const refusalMessage = refusalShown && reading.message !== endedMessage ? reading.message : null;
+  // The ended line already carries the sentence; the time still has to be shown.
+  const refusalTime = refusalShown && reading.reason === 'unavailable' ? askAgain(reading.retry_at) : null;
 
   return (
     <div className="is-flex is-flex-wrap-wrap is-align-items-center is-gap-2">
@@ -306,7 +308,7 @@ function RealtimeBalanceControl({ account, status }: { account: AccountType; sta
           Real-time balance ended {formatTimestamp(reading.ended_at)}: {endedMessage}
         </span>
       )}
-      {refusalMessage && (
+      {(refusalMessage || refusalTime) && (
         <span className="is-size-7 has-text-grey">
           {refusalMessage} {askAgain(reading.retry_at)}
         </span>
