@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 
 /**
  * T068 — the OAuth return route resumes Link for a new link, a repair or an
@@ -159,5 +159,70 @@ describe('OAuthReturn', () => {
 
     expect(sessionStorage.getItem(LINK_CONTEXT_KEY)).toBeNull();
     expect(fakeBackend.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+  });
+  describe('a consent step', () => {
+    const GRANTED = 'Liability details added. They will appear within a few minutes.';
+    const NOT_GRANTED = 'Plaid did not report liability details as granted for this link. You can try again.';
+
+    it('resumes Link and posts /repaired with mode consent and the product, not /items, then shows the answer message', async () => {
+      storeContext({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'liabilities' });
+      fakeBackend.on('POST', `/items/${ITEM_ID}/repaired`, {
+        status: 200,
+        data: { data: fixtures.item(), consent: { product: 'liabilities', outcome: 'not_granted', message: NOT_GRANTED } },
+      });
+
+      await resume();
+      await succeed();
+
+      await waitFor(() => expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)).toHaveLength(1));
+      expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)[0].body).toEqual({ mode: 'consent', product: 'liabilities' });
+      expect(fakeBackend.calls('POST', '/items'), 'a consent step never creates a link').toHaveLength(0);
+      expect(await screen.findByText(NOT_GRANTED)).toBeInTheDocument();
+      expect(sessionStorage.getItem(LINK_CONTEXT_KEY)).toBeNull();
+      expectNoAccessTokenStored();
+    });
+
+    it('says "Liability details added." when the outcome is granted and the message is null', async () => {
+      storeContext({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'liabilities' });
+      fakeBackend.on('POST', `/items/${ITEM_ID}/repaired`, {
+        status: 200,
+        data: { data: fixtures.item(), consent: { product: 'liabilities', outcome: 'granted', message: null } },
+      });
+
+      await resume();
+      await succeed();
+
+      expect(await screen.findByText('Liability details added.')).toBeInTheDocument();
+      expect(screen.queryByText(GRANTED)).not.toBeInTheDocument();
+    });
+
+    it('shows the server\'s message from a refused completion and nothing of its own', async () => {
+      storeContext({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'liabilities' });
+      fakeBackend.on('POST', `/items/${ITEM_ID}/repaired`, {
+        status: 409,
+        data: { error: 'needs_repair', message: 'Repair this link first, then add liability details.' },
+      });
+
+      await resume();
+      await succeed();
+
+      expect(await screen.findByText('Repair this link first, then add liability details.')).toBeInTheDocument();
+      expect(fakeBackend.calls('POST', '/items')).toHaveLength(0);
+    });
+
+    it.each([
+      ['no item id', { link_token: TOKEN, mode: 'consent', product: 'liabilities' }],
+      ['no product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID }],
+      ['an unknown product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'investments' }],
+    ])('a consent context with %s starts nothing and posts nothing', async (_name, context) => {
+      storeContext(context);
+
+      window.history.pushState({}, '', RETURN_URL);
+      renderAtRoute(<OAuthReturn />, PATH, RETURN_URL);
+
+      expect(await screen.findByText(/Nothing to resume/i)).toBeInTheDocument();
+      expect(plaidLink.opened).toEqual([]);
+      expect(fakeBackend.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+    });
   });
 });

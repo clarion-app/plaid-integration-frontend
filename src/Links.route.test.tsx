@@ -352,3 +352,37 @@ describe('Links liability detail through the manifest route (spec 144)', () => {
     expect(screen.getByText(/Clarion will check again on/)).toHaveTextContent(new Date('2026-12-07T09:00:00Z').toLocaleDateString());
   });
 });
+
+describe('Links consent step through the manifest route', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  it('shows the consent action of a seeded offering link, and not of a seeded plain link, when mounted with no props', async () => {
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            id: 'item-routed-offering',
+            institution_name: 'Routed Offering Bank',
+            liabilities: fixtures.liabilityStatus({
+              state: 'not_consented',
+              message: "Add liability details to see what you owe and when on this link's cards and loans.",
+              received_at: null,
+              checked_at: null,
+              consent_offered: true,
+            }),
+          }),
+          fixtures.item({ id: 'item-routed-plain', institution_name: 'Routed Plain Bank' }),
+        ],
+      },
+    });
+
+    renderAtRoute(<Links />, PATH);
+
+    const offering = within((await screen.findByText('Routed Offering Bank')).closest('li') as HTMLElement);
+    expect(offering.getByRole('button', { name: /add liability details/i })).toBeInTheDocument();
+    const plain = within(screen.getByText('Routed Plain Bank').closest('li') as HTMLElement);
+    expect(plain.queryByRole('button', { name: /add liability details/i })).not.toBeInTheDocument();
+  });
+});
