@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { usePlaidLink, PlaidLinkOnExit, PlaidLinkOnSuccess } from 'react-plaid-link';
 import { useCreateLinkTokenMutation } from '../plaidIntegrationApi';
-import type { UpdateMode } from '../types';
+import { CONSENT_PRODUCTS, type ConsentProduct, type UpdateMode } from '../types';
 
 /** Where the OAuth return route finds the Link session to resume (research R9). */
 export const LINK_CONTEXT_KEY = 'clarion-app.plaid-integration.link';
@@ -18,6 +18,8 @@ export interface LinkContext {
   link_token: string;
   mode: LinkMode;
   item_id?: string;
+  /** Present for mode 'consent' only. */
+  product?: ConsentProduct;
 }
 
 /** The stored context, or null when there is none or it is malformed. */
@@ -27,8 +29,15 @@ export function readLinkContext(): LinkContext | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<LinkContext>;
     if (typeof parsed.link_token !== 'string' || parsed.link_token === '') return null;
-    const mode: LinkMode = parsed.mode === 'repair' || parsed.mode === 'accounts' ? parsed.mode : 'link';
+    if (parsed.mode !== undefined && !['link', 'repair', 'accounts', 'consent'].includes(parsed.mode as string)) return null;
+    const mode: LinkMode =
+      parsed.mode === 'repair' || parsed.mode === 'accounts' || parsed.mode === 'consent' ? parsed.mode : 'link';
     if (mode !== 'link' && (typeof parsed.item_id !== 'string' || parsed.item_id === '')) return null;
+    if (mode === 'consent') {
+      const product = parsed.product;
+      if (typeof product !== 'string' || !(CONSENT_PRODUCTS as readonly string[]).includes(product)) return null;
+      return { link_token: parsed.link_token, mode, item_id: parsed.item_id, product: product as ConsentProduct };
+    }
     return mode === 'link' ? { link_token: parsed.link_token, mode } : { link_token: parsed.link_token, mode, item_id: parsed.item_id };
   } catch {
     return null;
@@ -37,9 +46,11 @@ export function readLinkContext(): LinkContext | null {
 
 export interface LinkButtonProps {
   label?: string;
-  /** 'link' (default) for a new link; 'repair' or 'accounts' need itemId. */
+  /** 'link' (default) for a new link; 'repair', 'accounts' and 'consent' need itemId. */
   mode?: LinkMode;
   itemId?: string;
+  /** The product to add; required with mode 'consent'. */
+  product?: ConsentProduct;
   className?: string;
   onSuccess: PlaidLinkOnSuccess;
   /** Link closed without linking: `error` is null when the user cancelled. */
@@ -58,6 +69,7 @@ export function LinkButton({
   label = 'Link an institution',
   mode = 'link',
   itemId,
+  product,
   className = 'button is-primary',
   onSuccess,
   onExit,
@@ -97,9 +109,19 @@ export function LinkButton({
   async function start() {
     setOpened(false);
     try {
-      const result = await (mode === 'link' ? createLinkToken() : createLinkToken({ item_id: itemId, mode })).unwrap();
+      const result = await (
+        mode === 'link'
+          ? createLinkToken()
+          : mode === 'consent'
+            ? createLinkToken({ item_id: itemId, mode, product })
+            : createLinkToken({ item_id: itemId, mode })
+      ).unwrap();
       const context: LinkContext =
-        mode === 'link' ? { link_token: result.link_token, mode } : { link_token: result.link_token, mode, item_id: itemId };
+        mode === 'link'
+          ? { link_token: result.link_token, mode }
+          : mode === 'consent'
+            ? { link_token: result.link_token, mode, item_id: itemId, product }
+            : { link_token: result.link_token, mode, item_id: itemId };
       sessionStorage.setItem(LINK_CONTEXT_KEY, JSON.stringify(context));
       setToken(result.link_token);
     } catch (error) {

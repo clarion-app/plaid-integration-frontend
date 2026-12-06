@@ -27,15 +27,32 @@ export interface LinkTokenType {
 export interface CreateLinkTokenPayload {
   item_id?: string | null;
   mode?: UpdateMode;
+  /** Required by the server when mode is 'consent'. */
+  product?: ConsentProduct;
 }
 
 /** Which update-mode flow Link ran for an existing link (contracts/api.md). */
-export type UpdateMode = 'repair' | 'accounts';
+export type UpdateMode = 'repair' | 'accounts' | 'consent';
 
-/** POST /items/{id}/repaired: body {mode}. */
+/** A product the consent step can add to an existing link. */
+export type ConsentProduct = 'liabilities';
+
+/** The products the browser knows how to ask for; a stored context naming any other is refused. */
+export const CONSENT_PRODUCTS: readonly ConsentProduct[] = ['liabilities'];
+
+/** POST /items/{id}/repaired: body {mode} (and {product} for mode 'consent'). */
 export interface MarkRepairedPayload {
   id: string;
   mode: UpdateMode;
+  product?: ConsentProduct;
+}
+
+export type ConsentOutcome = 'granted' | 'not_granted' | 'unconfirmed' | 'already_consented' | 'nothing_to_confirm' | 'confirming';
+
+/** The answer of POST /items/{id}/repaired; `consent` is present for mode 'consent' only. */
+export interface MarkRepairedResult {
+  data: ItemType;
+  consent?: { product: ConsentProduct; outcome: ConsentOutcome; message: string | null };
 }
 
 export interface CreateItemPayload {

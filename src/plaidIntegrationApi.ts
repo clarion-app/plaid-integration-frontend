@@ -9,6 +9,7 @@ import type {
   ItemType,
   LinkTokenType,
   MarkRepairedPayload,
+  MarkRepairedResult,
   RefreshResultType,
   RecurringListType,
   RecurringQueryArgs,
@@ -121,9 +122,12 @@ export const plaidIntegrationApi = createApi({
       },
     }),
 
-    markRepaired: build.mutation<ItemType, MarkRepairedPayload>({
-      query: ({ id, mode }) => ({ url: `/items/${encodeURIComponent(id)}/repaired`, method: 'POST', body: { mode } }),
-      transformResponse: (response: { data: ItemType }) => response.data,
+    markRepaired: build.mutation<MarkRepairedResult, MarkRepairedPayload>({
+      query: ({ id, mode, product }) => ({
+        url: `/items/${encodeURIComponent(id)}/repaired`,
+        method: 'POST',
+        body: mode === 'consent' ? { mode, product } : { mode },
+      }),
       invalidatesTags: ['Items'],
     }),
 

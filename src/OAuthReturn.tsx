@@ -29,9 +29,20 @@ export function OAuthReturn() {
 
       if (context && context.mode !== 'link' && context.item_id) {
         try {
+          if (context.mode === 'consent') {
+            const result = await markRepaired({ id: context.item_id, mode: 'consent', product: context.product }).unwrap();
+            const message = result.consent?.message;
+            setOutcome(typeof message === 'string' && message !== '' ? message : result.consent?.outcome === 'granted' ? 'Liability details added.' : 'Done.');
+            return;
+          }
           await markRepaired({ id: context.item_id, mode: context.mode }).unwrap();
           setOutcome(context.mode === 'repair' ? 'Repaired. Downloading resumes now.' : 'Accounts updated. Downloading now.');
-        } catch {
+        } catch (error) {
+          if (context.mode === 'consent') {
+            const message = (error as { data?: { message?: unknown } })?.data?.message;
+            setOutcome(typeof message === 'string' && message !== '' ? message : 'Clarion could not record the change. Please try again from the linked accounts page.');
+            return;
+          }
           setOutcome('Clarion could not record the change. Please try again from the linked accounts page.');
         }
         return;

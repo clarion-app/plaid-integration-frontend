@@ -12,6 +12,7 @@ import {
   useReadRealtimeBalanceMutation,
   useRefreshItemMutation,
 } from './plaidIntegrationApi';
+import { ConsentControl } from './components/ConsentControl';
 import { LinkButton } from './components/LinkButton';
 import { LiabilityDetail } from './components/LiabilityDetail';
 import { Logo } from './components/Logo';
@@ -417,7 +418,7 @@ function UpdateModeControls({ item }: { item: ItemType }) {
   const [notice, setNotice] = useState<string | null>(null);
 
   const finish = useCallback(
-    async (mode: UpdateMode) => {
+    async (mode: Exclude<UpdateMode, 'consent'>) => {
       setNotice(null);
       // Decided from the link as it was when repair began: the answer that
       // follows changes its status.
@@ -587,6 +588,7 @@ function ItemCard({ item }: { item: ItemType }) {
         <RefreshControl item={item} />
         <BankFetchControl item={item} />
         <UpdateModeControls item={item} />
+        <ConsentControl item={item} />
         <RemoveControl item={item} />
       </div>
       <ul className="mt-3">

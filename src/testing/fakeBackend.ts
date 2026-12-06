@@ -76,6 +76,22 @@ class FakeBackend {
     return this.on('POST', `/accounts/${accountId}/realtime-balance`, reply);
   }
 
+  /** Script POST /link-token for the consent step: a token, or the 409/502 body the test chooses. */
+  onConsentStart(reply: FakeReply | ((request: FakeRequest) => FakeReply)): this {
+    return this.on('POST', '/link-token', reply);
+  }
+
+  /**
+   * Script POST /items/{id}/repaired for the consent step: 200 {data, consent}
+   * with the outcome and message the test chooses (spec 144 contracts/api.md).
+   */
+  onConsentCompletion(itemId: string, outcome: string, message: string | null, item: Record<string, unknown> = {}): this {
+    return this.on('POST', `/items/${itemId}/repaired`, {
+      status: 200,
+      data: { data: { ...fixtures.item({ id: itemId }), ...item }, consent: { product: 'liabilities', outcome, message } },
+    });
+  }
+
   calls(method: string, path: string): FakeRequest[] {
     return this.requests.filter((r) => r.method === method.toUpperCase() && r.path === path);
   }
@@ -337,6 +353,19 @@ export const fixtures = {
   ) => ({
     data: { ...fixtures.recurringStream(stream), transactions, link: fixtures.recurringLink(link) },
   }),
+  /** A link with a card that is offered the consent step. */
+  consentOfferingItem: (overrides: Record<string, unknown> = {}) =>
+    fixtures.item({
+      liabilities: fixtures.liabilityStatus({
+        state: 'not_consented',
+        message: "Add liability details to see what you owe and when on this link's cards and loans.",
+        received_at: null,
+        checked_at: null,
+        consent_offered: true,
+      }),
+      accounts: [fixtures.account({ type: 'credit', subtype: 'credit card' })],
+      ...overrides,
+    }),
   /** An Item's `liabilities` status (contracts/api.md): current, with detail last received 2026-12-06 09:00 UTC, unless overridden. */
   liabilityStatus: (overrides: Record<string, unknown> = {}) => ({
     state: 'current',
