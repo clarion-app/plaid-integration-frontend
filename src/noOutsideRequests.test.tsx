@@ -22,6 +22,7 @@ import { fakeBackend, fixtures, logoId } from './testing/fakeBackend';
 import { renderAtRoute } from './testing/renderWithStore';
 import { Transactions } from './Transactions';
 import { Links } from './Links';
+import { Investments } from './Investments';
 
 const PATH = '/clarion-app/plaid-integration/transactions';
 const NODE = 'http://localhost:8000';
@@ -160,6 +161,21 @@ describe('noOutsideRequests — nothing but the node is contacted', () => {
     expect(document.querySelectorAll('img').length, 'premise: the one real logo is drawn').toBe(1);
     expect(document.querySelectorAll('svg[data-testid="plaid-logo-placeholder"]').length, 'the others get the placeholder').toBe(2);
     assertOnlyTheNode();
+    for (const url of fetched) expect(url.startsWith(NODE), `fetch ${url}`).toBe(true);
+  });
+
+  it('the Investments screen: it requests only GET /investments, and every address it loads is the node\'s', async () => {
+    fakeBackend.on('GET', '/investments', {
+      status: 200,
+      data: fixtures.investmentsAnswer([fixtures.awkwardBrokerage()]),
+    });
+
+    renderAtRoute(<Investments />, '/clarion-app/plaid-integration/investments');
+
+    await waitFor(() => expect(document.body.textContent).toContain('Fixture Index Fund'));
+    assertOnlyTheNode();
+    const asked = fakeBackend.requests.map((r) => `${r.method} ${r.path}`);
+    expect(asked).toEqual(['GET /investments']);
     for (const url of fetched) expect(url.startsWith(NODE), `fetch ${url}`).toBe(true);
   });
 });

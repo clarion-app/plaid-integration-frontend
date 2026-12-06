@@ -52,6 +52,11 @@ class FakeBackend {
   /** What an unscripted screen gets: nothing recurring yet (spec 143 contracts/frontend.md §Fake backend). */
   private applyDefaults(): void {
     this.routes.set('GET /recurring', { status: 200, data: { data: [], links: [] } });
+    this.routes.set('GET /investments', { status: 200, data: { data: [], links: [] } });
+    this.routes.set('GET /investments/transactions', {
+      status: 200,
+      data: { data: [], meta: { page: 1, per_page: 50, total: 0 } },
+    });
   }
 
   /** Script the reply to METHOD path (replaces any earlier one). */
@@ -85,10 +90,16 @@ class FakeBackend {
    * Script POST /items/{id}/repaired for the consent step: 200 {data, consent}
    * with the outcome and message the test chooses (spec 144 contracts/api.md).
    */
-  onConsentCompletion(itemId: string, outcome: string, message: string | null, item: Record<string, unknown> = {}): this {
+  onConsentCompletion(
+    itemId: string,
+    outcome: string,
+    message: string | null,
+    item: Record<string, unknown> = {},
+    product: string = 'liabilities',
+  ): this {
     return this.on('POST', `/items/${itemId}/repaired`, {
       status: 200,
-      data: { data: { ...fixtures.item({ id: itemId }), ...item }, consent: { product: 'liabilities', outcome, message } },
+      data: { data: { ...fixtures.item({ id: itemId }), ...item }, consent: { product, outcome, message } },
     });
   }
 
@@ -252,6 +263,9 @@ export const fixtures = {
     liabilities: fixtures.liabilityStatus({
       state: 'not_applicable', received_at: null, checked_at: null,
     }),
+    investments: fixtures.investmentStatus({
+      state: 'not_applicable', holdings_received_at: null, transactions_received_at: null, checked_at: null,
+    }),
     accounts: [fixtures.account()],
     ...overrides,
   }),
@@ -301,7 +315,7 @@ export const fixtures = {
     logo_id: null,
     ...overrides,
   }),
-  /** A RecurringStream (contracts/api.md): an active monthly money-out stream in USD unless overridden. */
+  /** A RecurringStream: an active monthly money-out stream in USD unless overridden. */
   recurringStream: (overrides: Record<string, unknown> = {}) => ({
     id: 'stream-uuid-1',
     item_id: 'item-uuid-1',
@@ -366,7 +380,97 @@ export const fixtures = {
       accounts: [fixtures.account({ type: 'credit', subtype: 'credit card' })],
       ...overrides,
     }),
-  /** An Item's `liabilities` status (contracts/api.md): current, with detail last received 2026-12-06 09:00 UTC, unless overridden. */
+  /** An Item's `investments` status: current, holdings last received 2026-12-06 09:00 UTC, unless overridden. */
+  investmentStatus: (overrides: Record<string, unknown> = {}) => ({
+    state: 'current',
+    reason: null,
+    failed_part: null,
+    message: null,
+    holdings_received_at: '2026-12-06T09:00:00Z',
+    transactions_received_at: '2026-12-06T09:00:00Z',
+    checked_at: '2026-12-06T09:00:00Z',
+    next_check_at: null,
+    consent_offered: false,
+    ...overrides,
+  }),
+  /** A Security of the owner's: a fund unless overridden. */
+  security: (overrides: Record<string, unknown> = {}) => ({
+    id: 'sec-uuid-1',
+    name: 'Fixture Index Fund',
+    ticker_symbol: 'FIXF',
+    type: 'mutual fund',
+    currency_code: 'USD',
+    currency_is_official: true,
+    ...overrides,
+  }),
+  /** A Holding: 10 units of the fixture fund in USD unless overridden. */
+  holding: (overrides: Record<string, unknown> = {}) => ({
+    security: fixtures.security(),
+    quantity: '10.0000000000',
+    price: '100.0000000000',
+    price_as_of: '2026-12-05',
+    value: '1000.000000',
+    cost_basis: '800.000000',
+    currency_code: 'USD',
+    currency_is_official: true,
+    ...overrides,
+  }),
+  /** An InvestmentAccount: a brokerage with one holding, holdings received 2026-12-06 09:00 UTC, unless overridden. */
+  investmentAccount: (overrides: Record<string, unknown> = {}) => ({
+    id: 'inv-acc-uuid-1',
+    item_id: 'item-uuid-1',
+    name: 'Fixture Brokerage',
+    mask: '8801',
+    type: 'investment',
+    subtype: 'brokerage',
+    current_balance: '25000.5000',
+    available_balance: null,
+    currency_code: 'USD',
+    currency_is_official: true,
+    holdings_received_at: '2026-12-06T09:00:00Z',
+    transactions_received_at: '2026-12-06T09:00:00Z',
+    holdings_truncated: false,
+    holdings: [fixtures.holding()],
+    link_removed: false,
+    ...overrides,
+  }),
+  /** An InvestmentLink: the Item's investments block plus item_id and institution_name. */
+  investmentLink: (overrides: Record<string, unknown> = {}) => ({
+    item_id: 'item-uuid-1',
+    institution_name: 'First Platypus Bank',
+    ...fixtures.investmentStatus(),
+    ...overrides,
+  }),
+  /** The body of GET /investments. */
+  investmentsAnswer: (data: unknown[], links: unknown[] = [fixtures.investmentLink()]) => ({ data, links }),
+  /**
+   * A brokerage with the awkward holdings: the same security in two lots, a
+   * cash holding with no cost basis and no price date, a holding with no
+   * security, a cryptocurrency in an unofficial currency, and one in euros.
+   */
+  awkwardBrokerage: (overrides: Record<string, unknown> = {}) =>
+    fixtures.investmentAccount({
+      holdings: [
+        fixtures.holding({ quantity: '10.0000000000', price: '100.0000000000', value: '1000.000000', cost_basis: '800.000000' }),
+        fixtures.holding({ quantity: '2.5000000000', price: '101.0000000000', value: '252.500000', cost_basis: '200.000000' }),
+        fixtures.holding({
+          security: fixtures.security({ id: 'sec-cash', name: 'US Dollar', ticker_symbol: 'CUR:USD', type: 'cash' }),
+          quantity: '300.0000000000', price: '1.0000000000', price_as_of: null, value: '300.000000', cost_basis: null,
+        }),
+        fixtures.holding({ security: null, quantity: '7.0000000000', price: null, price_as_of: null, value: '70.000000', cost_basis: null }),
+        fixtures.holding({
+          security: fixtures.security({ id: 'sec-btc', name: 'Bitcoin', ticker_symbol: 'BTC', type: 'cryptocurrency', currency_code: 'BTC', currency_is_official: false }),
+          quantity: '0.0004120000', price: '90000.0000000000', value: '37.080000', cost_basis: null,
+          currency_code: 'BTC', currency_is_official: false,
+        }),
+        fixtures.holding({
+          security: fixtures.security({ id: 'sec-eur', name: 'Euro Bond', ticker_symbol: 'EUBD', type: 'fixed income', currency_code: 'EUR' }),
+          quantity: '4.0000000000', price: '50.0000000000', value: '200.000000', cost_basis: '190.000000', currency_code: 'EUR',
+        }),
+      ],
+      ...overrides,
+    }),
+  /** An Item's `liabilities` status: current, with detail last received 2026-12-06 09:00 UTC, unless overridden. */
   liabilityStatus: (overrides: Record<string, unknown> = {}) => ({
     state: 'current',
     reason: null,

@@ -386,3 +386,38 @@ describe('Links consent step through the manifest route', () => {
     expect(plain.queryByRole('button', { name: /add liability details/i })).not.toBeInTheDocument();
   });
 });
+
+describe('Links investments sentence through the manifest route', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  it('shows a seeded link\'s investments sentence, and renders a seeded link without an investments block, when mounted with no props', async () => {
+    const bare = fixtures.item({ id: 'item-routed-bare', institution_name: 'Routed Bare Bank' }) as Record<string, unknown>;
+    delete bare.investments;
+    expect('investments' in bare, 'premise: the key is absent').toBe(false);
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            id: 'item-routed-inv',
+            institution_name: 'Routed Investing Bank',
+            investments: fixtures.investmentStatus({ state: 'waiting', message: 'Investment details will appear in a few minutes.' }),
+          }),
+          bare,
+        ],
+      },
+    });
+    const route = routes.find((r) => r.path === PATH);
+    expect(route, 'the manifest declares the links route').toBeDefined();
+    const name = (route as { element: string }).element.match(/^<\s*([A-Za-z0-9_]+)\s*\/>$/)?.[1] ?? '';
+    const Component = exportsOfIndex[name] as React.ComponentType;
+
+    renderAtRoute(<Component />, PATH);
+
+    const investing = within((await screen.findByText('Routed Investing Bank')).closest('li') as HTMLElement);
+    expect(investing.getByText('Investment details will appear in a few minutes.')).toBeInTheDocument();
+    const plain = within(screen.getByText('Routed Bare Bank').closest('li') as HTMLElement);
+    expect(plain.queryByText(/nvestment details/)).not.toBeInTheDocument();
+  });
+});

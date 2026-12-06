@@ -2127,3 +2127,84 @@ describe('Links liability detail pushed live (spec 144 US4.5)', () => {
     expect(within(row).queryByText(/\$1,542\.33/)).not.toBeInTheDocument();
   });
 });
+
+describe('Links investments sentence', () => {
+  const INV_ITEM = 'item-uuid-inv';
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    sessionStorage.clear();
+  });
+
+  const linkWith = (investments: Record<string, unknown>, overrides: Record<string, unknown> = {}) =>
+    fixtures.item({
+      id: INV_ITEM,
+      institution_name: 'Investing Platypus Bank',
+      investments: fixtures.investmentStatus(investments),
+      ...overrides,
+    });
+
+  const itemCard = async () => within(await screen.findByTestId(`item-${INV_ITEM}`));
+
+  it('shows the server\'s investments sentence exactly, under the liabilities sentence', async () => {
+    const message = 'Investment details will appear in a few minutes.';
+    withKeys([
+      linkWith(
+        { state: 'waiting', message },
+        {
+          liabilities: fixtures.liabilityStatus({ state: 'waiting', message: "Liability details will appear after this link's transactions have downloaded.", received_at: null, checked_at: null }),
+        },
+      ),
+    ]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const item = await itemCard();
+    const liability = item.getByText("Liability details will appear after this link's transactions have downloaded.");
+    const investment = item.getByText(message);
+    expect(item.getAllByText(message)).toHaveLength(1);
+    expect(liability.compareDocumentPosition(investment) & Node.DOCUMENT_POSITION_FOLLOWING, 'the investments sentence comes after the liabilities one').toBeTruthy();
+  });
+
+  it('adds "Clarion will check again on {date}" to an unavailable investments link that has a date', async () => {
+    withKeys([linkWith({ state: 'unavailable', reason: 'plan', message: 'Your Plaid account does not include investment details. Ask Plaid to enable it.', next_check_at: '2026-12-13T09:00:00Z' })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const item = await itemCard();
+    expect(item.getByText(/Your Plaid account does not include investment details\./)).toBeInTheDocument();
+    expect(item.getByText(/Clarion will check again on/)).toHaveTextContent(new Date('2026-12-13T09:00:00Z').toLocaleDateString());
+  });
+
+  it('shows nothing for a not_applicable link, whatever message it carries', async () => {
+    withKeys([linkWith({ state: 'not_applicable', message: 'An investments sentence that must not be shown.', holdings_received_at: null })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const item = await itemCard();
+    expect(item.queryByText(/must not be shown/)).not.toBeInTheDocument();
+    expect(item.queryByText(/nvestment details/)).not.toBeInTheDocument();
+  });
+
+  it('renders an item with no investments key at all (a peer or older node) without throwing, and shows no investments sentence', async () => {
+    const bare = linkWith({});
+    delete (bare as Record<string, unknown>).investments;
+    expect('investments' in bare, 'premise: the key is absent').toBe(false);
+    withKeys([bare]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const item = await itemCard();
+    expect(item.getByText('Investing Platypus Bank')).toBeInTheDocument();
+    expect(item.queryByText(/nvestment details/)).not.toBeInTheDocument();
+  });
+
+  it('shows the gap sentence on a current link', async () => {
+    const message = 'Some investment transactions may be missing; Clarion will re-read them next month.';
+    withKeys([linkWith({ state: 'current', message })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    expect(await (await itemCard()).findByText(message)).toBeInTheDocument();
+  });
+});
