@@ -441,6 +441,46 @@ export const fixtures = {
     ...fixtures.investmentStatus(),
     ...overrides,
   }),
+  /** An InvestmentTransaction: a purchase of the fixture fund on 2026-12-05 unless overridden. */
+  investmentTransaction: (overrides: Record<string, unknown> = {}) => ({
+    id: 'inv-tx-uuid-1',
+    account_id: 'inv-acc-uuid-1',
+    item_id: 'item-uuid-1',
+    date: '2026-12-05',
+    type: 'buy',
+    subtype: 'buy',
+    security: fixtures.security(),
+    description: 'BUY Fixture Index Fund',
+    quantity: '2.5000000000',
+    price: '101.0000000000',
+    amount: '252.500000',
+    fees: '0.500000',
+    currency_code: 'USD',
+    currency_is_official: true,
+    ...overrides,
+  }),
+  /** `count` transactions of one account, newest first, one a day counting back from 2026-12-05; ids inv-tx-1 .. inv-tx-{count}. */
+  investmentTransactions: (count: number, overrides: Record<string, unknown> = {}) =>
+    Array.from({ length: count }, (_, i) => {
+      const day = new Date(Date.UTC(2026, 11, 5 - i));
+      return fixtures.investmentTransaction({
+        id: `inv-tx-${i + 1}`,
+        date: day.toISOString().slice(0, 10),
+        description: `Order ${i + 1}`,
+        ...overrides,
+      });
+    }),
+  /** The reply of GET /investments/transactions over `all` (newest first): honours from, to, page and per_page (default 50). */
+  investmentTransactionsReply: (all: Array<{ date: string }>, request: { params: Record<string, string> }): FakeReply => {
+    const { from, to } = request.params;
+    const matching = all.filter((row) => (!from || row.date >= from) && (!to || row.date <= to));
+    const page = Math.max(1, Number(request.params.page ?? 1));
+    const perPage = Number(request.params.per_page ?? 50);
+    return {
+      status: 200,
+      data: { data: matching.slice((page - 1) * perPage, page * perPage), meta: { page, per_page: perPage, total: matching.length } },
+    };
+  },
   /** The body of GET /investments. */
   investmentsAnswer: (data: unknown[], links: unknown[] = [fixtures.investmentLink()]) => ({ data, links }),
   /**

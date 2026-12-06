@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -333,5 +333,96 @@ describe('Investments: a link removed from the Linked accounts screen', () => {
     await waitFor(() => expect(listCalls(), 'the list refetched').toHaveLength(2));
     await waitFor(() => expect(screen.queryByText('Doomed Account')).not.toBeInTheDocument());
     expect(screen.getByText('Surviving Account')).toBeInTheDocument();
+  });
+});
+
+describe('Investments: transactions', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  const txCalls = () => fakeBackend.calls('GET', '/investments/transactions');
+  const txParams = () => txCalls()[txCalls().length - 1]?.params ?? {};
+  const serve = (all: Array<{ date: string }>) =>
+    fakeBackend.on('GET', '/investments/transactions', (request) => fixtures.investmentTransactionsReply(all, request));
+
+  it('lists each account\'s transactions under its holdings, asked for by that account', async () => {
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount({ id: 'a1', name: 'Alpha Account' })]));
+    serve(fixtures.investmentTransactions(3));
+
+    renderAtRoute(<Investments />, PATH);
+
+    const card = await accountCard('Alpha Account');
+    expect(await within(card).findByText('Order 1')).toBeInTheDocument();
+    expect(within(card).getByText('Order 3')).toBeInTheDocument();
+    expect(txParams().account_id).toBe('a1');
+  });
+
+  it('asks for each account on its own and shows each its own transactions', async () => {
+    fakeBackend.on('GET', '/investments', answer([
+      fixtures.investmentAccount({ id: 'a1', name: 'Alpha Account' }),
+      fixtures.investmentAccount({ id: 'a2', name: 'Beta Account' }),
+    ]));
+    fakeBackend.on('GET', '/investments/transactions', (request) =>
+      fixtures.investmentTransactionsReply(
+        fixtures.investmentTransactions(2, { description: request.params.account_id === 'a1' ? 'Alpha order' : 'Beta order' }),
+        request,
+      ));
+
+    renderAtRoute(<Investments />, PATH);
+
+    const alpha = await accountCard('Alpha Account');
+    const beta = await accountCard('Beta Account');
+    expect(await within(alpha).findAllByText('Alpha order')).toHaveLength(2);
+    expect(await within(beta).findAllByText('Beta order')).toHaveLength(2);
+    expect(within(alpha).queryByText('Beta order')).not.toBeInTheDocument();
+    expect(txCalls().map((c) => c.params.account_id).sort()).toEqual(['a1', 'a2']);
+  });
+
+  it('pages through an account\'s 60 transactions with no row twice', async () => {
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount({ id: 'a1', name: 'Alpha Account' })]));
+    serve(fixtures.investmentTransactions(60));
+    renderAtRoute(<Investments />, PATH);
+    const user = userEvent.setup();
+    const card = await accountCard('Alpha Account');
+    await within(card).findByText('Order 1');
+
+    const descriptions = () => within(card).getAllByRole('cell').map(flat).filter((t) => /^Order \d+$/.test(t));
+    const seen = descriptions();
+    expect(seen).toHaveLength(50);
+
+    await user.click(within(card).getByRole('button', { name: /next/i }));
+    await waitFor(() => expect(txParams().page).toBe('2'));
+    await within(card).findByText('Order 60');
+    const second = descriptions();
+    expect(second).toHaveLength(10);
+    expect(new Set([...seen, ...second]).size, 'no row twice across the pages').toBe(60);
+  });
+
+  it('narrows an account\'s transactions to a date range and says when the range is empty', async () => {
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount({ id: 'a1', name: 'Alpha Account' })]));
+    serve(fixtures.investmentTransactions(10));
+    renderAtRoute(<Investments />, PATH);
+    const card = await accountCard('Alpha Account');
+    await within(card).findByText('Order 1');
+
+    fireEvent.change(within(card).getByLabelText(/^from$/i), { target: { value: '2026-11-30' } });
+    fireEvent.change(within(card).getByLabelText(/^to$/i), { target: { value: '2026-12-01' } });
+    await waitFor(() => expect(txParams().from).toBe('2026-11-30'));
+    await waitFor(() => expect(within(card).queryByText('Order 1')).not.toBeInTheDocument());
+    expect(within(card).getByText('Order 5')).toBeInTheDocument();
+    expect(within(card).getByText('Order 6')).toBeInTheDocument();
+
+    fireEvent.change(within(card).getByLabelText(/^from$/i), { target: { value: '2020-01-01' } });
+    fireEvent.change(within(card).getByLabelText(/^to$/i), { target: { value: '2020-01-02' } });
+    expect(await within(card).findByText('No investment transactions in this range.')).toBeInTheDocument();
+  });
+
+  it('shows an account whose transactions have not arrived with the empty sentence and does not fail the screen', async () => {
+    fakeBackend.on('GET', '/investments', answer([fixtures.investmentAccount({ id: 'a1', name: 'Alpha Account' })]));
+
+    renderAtRoute(<Investments />, PATH);
+
+    const card = await accountCard('Alpha Account');
+    expect(await within(card).findByText('No investment transactions in this range.')).toBeInTheDocument();
+    expect(within(card).getByText(/Holdings last updated/)).toBeInTheDocument();
   });
 });
