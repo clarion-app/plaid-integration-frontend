@@ -44,6 +44,7 @@ const exportsOfIndex: Record<string, unknown> = await import('./index');
 
 const EXPECTED_ROUTES = [
   { path: '/clarion-app/plaid-integration/transactions', element: 'Transactions' },
+  { path: '/clarion-app/plaid-integration/recurring', element: 'Recurring' },
   { path: '/clarion-app/plaid-integration/links', element: 'Links' },
   { path: '/clarion-app/plaid-integration/settings', element: 'PlaidSettings' },
   { path: '/clarion-app/plaid-integration/oauth-return', element: 'OAuthReturn' },
@@ -51,6 +52,7 @@ const EXPECTED_ROUTES = [
 
 const EXPECTED_MENU = [
   { name: 'Transactions', path: '/clarion-app/plaid-integration/transactions' },
+  { name: 'Recurring', path: '/clarion-app/plaid-integration/recurring' },
   { name: 'Linked accounts', path: '/clarion-app/plaid-integration/links' },
   { name: 'Plaid settings', path: '/clarion-app/plaid-integration/settings' },
 ];
@@ -75,7 +77,7 @@ function isApiSlice(value: unknown): value is { reducerPath: string; reducer: un
 }
 
 describe('manifest — routes (FM)', () => {
-  it('declares exactly the four routes, each with its element', () => {
+  it('declares exactly the five routes, each with its element', () => {
     expect(routes.map((r) => ({ path: r.path, element: componentNameFromElement(r.element) }))).toEqual(EXPECTED_ROUTES);
   });
 
@@ -105,7 +107,7 @@ describe('manifest — menu (FM)', () => {
     expect(menu.name).toBe('Finances');
   });
 
-  it('has exactly the three entries, in order', () => {
+  it('has exactly the four entries, in order', () => {
     expect(menuEntries).toEqual(EXPECTED_MENU);
   });
 

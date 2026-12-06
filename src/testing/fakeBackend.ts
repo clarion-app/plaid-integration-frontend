@@ -39,9 +39,19 @@ class FakeBackend {
   requests: FakeRequest[] = [];
   private routes = new Map<string, Handler>();
 
+  constructor() {
+    this.applyDefaults();
+  }
+
   reset(): void {
     this.requests = [];
     this.routes.clear();
+    this.applyDefaults();
+  }
+
+  /** What an unscripted screen gets: nothing recurring yet (spec 143 contracts/frontend.md §Fake backend). */
+  private applyDefaults(): void {
+    this.routes.set('GET /recurring', { status: 200, data: { data: [], links: [] } });
   }
 
   /** Script the reply to METHOD path (replaces any earlier one). */
@@ -268,6 +278,58 @@ export const fixtures = {
     account_disconnected: false,
     logo_id: null,
     ...overrides,
+  }),
+  /** A RecurringStream (contracts/api.md): an active monthly money-out stream in USD unless overridden. */
+  recurringStream: (overrides: Record<string, unknown> = {}) => ({
+    id: 'stream-uuid-1',
+    item_id: 'item-uuid-1',
+    account_id: 'acc-uuid-1',
+    account_name: 'Checking',
+    account_mask: '1234',
+    institution_name: 'First Platypus Bank',
+    direction: 'out',
+    description: 'Fixture Streaming',
+    merchant_name: 'Fixture Streams Inc',
+    frequency: 'monthly',
+    category_primary: 'ENTERTAINMENT',
+    category_detailed: 'ENTERTAINMENT_TV_AND_MOVIES',
+    average_amount: '15.4900',
+    average_currency: 'USD',
+    average_currency_is_official: true,
+    last_amount: '15.9900',
+    last_currency: 'USD',
+    last_currency_is_official: true,
+    first_date: '2026-01-05',
+    last_date: '2026-11-05',
+    predicted_next_date: '2026-12-05',
+    state: 'active',
+    ended_at: null,
+    end_reason: null,
+    plaid_status: 'mature',
+    logo_id: null,
+    link_removed: false,
+    ...overrides,
+  }),
+  /** A RecurringLink: current, with the time streams were last received, unless overridden. */
+  recurringLink: (overrides: Record<string, unknown> = {}) => ({
+    item_id: 'item-uuid-1',
+    institution_name: 'First Platypus Bank',
+    state: 'current',
+    reason: null,
+    message: null,
+    received_at: '2026-12-05T09:00:00Z',
+    next_check_at: null,
+    ...overrides,
+  }),
+  /** The body of GET /recurring. */
+  recurringList: (data: unknown[], links: unknown[] = [fixtures.recurringLink()]) => ({ data, links }),
+  /** The body of GET /recurring/{id}: the stream plus its transactions (newest first, as the server sends them) and its link. */
+  recurringDetail: (
+    stream: Record<string, unknown> = {},
+    transactions: unknown[] = [],
+    link: Record<string, unknown> = {},
+  ) => ({
+    data: { ...fixtures.recurringStream(stream), transactions, link: fixtures.recurringLink(link) },
   }),
   page: (data: unknown[], overrides: Record<string, unknown> = {}) => ({
     data,

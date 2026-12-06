@@ -40,6 +40,10 @@
           "element": "<Transactions />"
         },
         {
+          "path": "/clarion-app/plaid-integration/recurring",
+          "element": "<Recurring />"
+        },
+        {
           "path": "/clarion-app/plaid-integration/links",
           "element": "<Links />"
         },
@@ -58,6 +62,10 @@
           {
             "name": "Transactions",
             "path": "/clarion-app/plaid-integration/transactions"
+          },
+          {
+            "name": "Recurring",
+            "path": "/clarion-app/plaid-integration/recurring"
           },
           {
             "name": "Linked accounts",

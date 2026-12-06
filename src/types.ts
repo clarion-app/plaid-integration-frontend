@@ -256,3 +256,80 @@ export interface TransactionQueryArgs {
   page?: number;
   per_page?: number;
 }
+
+export type RecurringFrequency = 'weekly' | 'biweekly' | 'semi_monthly' | 'monthly' | 'annually' | 'unknown';
+
+export interface RecurringStreamType {
+  id: string;
+  item_id: string;
+  account_id: string;
+  account_name: string | null;
+  account_mask: string | null;
+  institution_name: string | null;
+  direction: 'in' | 'out';
+  description: string;
+  merchant_name: string | null;
+  frequency: RecurringFrequency;
+  category_primary: string | null;
+  category_detailed: string | null;
+  /** A magnitude as a decimal string; null means not known. */
+  average_amount: string | null;
+  average_currency: string | null;
+  average_currency_is_official: boolean;
+  /** A magnitude as a decimal string; null means not known. */
+  last_amount: string | null;
+  last_currency: string | null;
+  last_currency_is_official: boolean;
+  first_date: string | null;
+  last_date: string | null;
+  /** Null when the stream has ended. */
+  predicted_next_date: string | null;
+  state: 'active' | 'ended';
+  ended_at: string | null;
+  end_reason: 'inactive' | 'vanished' | null;
+  plaid_status: 'mature' | 'early_detection' | 'tombstoned' | 'unknown';
+  /** A logo stored on this node (a UUID), or null; never an address. */
+  logo_id: string | null;
+  link_removed: boolean;
+}
+
+export type RecurringLinkState =
+  | 'current'
+  | 'checking'
+  | 'waiting'
+  | 'not_ready'
+  | 'unavailable'
+  | 'failed'
+  | 'paused'
+  | 'removed'
+  | 'other_node';
+
+export interface RecurringLinkType {
+  item_id: string;
+  institution_name: string | null;
+  state: RecurringLinkState;
+  reason: 'plan' | 'institution' | null;
+  message: string | null;
+  received_at: string | null;
+  next_check_at: string | null;
+}
+
+export interface RecurringListType {
+  data: RecurringStreamType[];
+  links: RecurringLinkType[];
+}
+
+export interface RecurringStreamDetailType extends RecurringStreamType {
+  transactions: TransactionType[];
+  link: RecurringLinkType;
+}
+
+export interface RecurringQueryArgs {
+  item_id?: string;
+  account_id?: string;
+  include_ended?: 'true' | 'false';
+}
+
+export interface RecurringChangedType {
+  item_id: string;
+}
