@@ -441,7 +441,7 @@ describe('Recurring: the status of each link', () => {
 describe('Recurring: a stream\'s detail', () => {
   const tx = (overrides: Record<string, unknown>) => fixtures.transaction(overrides);
   const detail = fixtures.recurringDetail(
-    { id: 'stream-out-1', description: 'BIG LANDLORD', merchant_name: 'Big Landlord' },
+    { id: 'stream-out-1', description: 'BIG LANDLORD', merchant_name: 'Big Landlord', average_amount: '1200.0000', last_amount: '1200.0000' },
     [
       tx({ id: 'tx-new', name: 'Rent November', date: '2026-11-03', amount: '1200.0000', direction: 'out', pending: false }),
       tx({ id: 'tx-mid', name: 'Rent Pending Piece', date: '2026-10-20', amount: '300.0000', direction: 'out', pending: true }),

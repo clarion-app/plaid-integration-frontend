@@ -10,6 +10,9 @@ import type {
   LinkTokenType,
   MarkRepairedPayload,
   RefreshResultType,
+  RecurringListType,
+  RecurringQueryArgs,
+  RecurringStreamDetailType,
   RemoveItemPayload,
   SaveCredentialsPayload,
   TransactionPageType,
@@ -27,7 +30,7 @@ import type {
 export const plaidIntegrationApi = createApi({
   reducerPath: 'clarion-app-plaid-integration-api',
   baseQuery: createBaseQuery({ routePrefix: '/api/clarion-app/plaid-integration', backendConfig: backend }),
-  tagTypes: ['Credentials', 'Items', 'Transactions'],
+  tagTypes: ['Credentials', 'Items', 'Transactions', 'Recurring'],
   endpoints: (build) => ({
     getCredentials: build.query<CredentialsType, void>({
       query: () => '/credentials',
@@ -135,12 +138,26 @@ export const plaidIntegrationApi = createApi({
         params: { keep_data: keepData ? 'true' : 'false' },
       }),
       transformResponse: (response: { data: ItemType }) => response.data,
-      invalidatesTags: ['Items', 'Transactions'],
+      // A removal with its data drops the link's recurring streams too.
+      invalidatesTags: ['Items', 'Transactions', 'Recurring'],
     }),
 
     getTransactions: build.query<TransactionPageType, TransactionQueryArgs | void>({
       query: (args) => ({ url: '/transactions', params: args ?? {} }),
       providesTags: ['Transactions'],
+    }),
+
+    /** GET /recurring: the owner's streams and the status of each link. Read-only; nothing here asks Plaid. */
+    getRecurringStreams: build.query<RecurringListType, RecurringQueryArgs | void>({
+      query: (args) => ({ url: '/recurring', params: args ?? {} }),
+      providesTags: ['Recurring'],
+    }),
+
+    /** GET /recurring/{id}: one stream with the transactions it groups, newest first. */
+    getRecurringStream: build.query<RecurringStreamDetailType, string>({
+      query: (id) => `/recurring/${encodeURIComponent(id)}`,
+      transformResponse: (response: { data: RecurringStreamDetailType }) => response.data,
+      providesTags: (_result, _error, id) => [{ type: 'Recurring', id }, 'Recurring'],
     }),
   }),
 });
@@ -158,4 +175,6 @@ export const {
   useMarkRepairedMutation,
   useRemoveItemMutation,
   useGetTransactionsQuery,
+  useGetRecurringStreamsQuery,
+  useGetRecurringStreamQuery,
 } = plaidIntegrationApi;
