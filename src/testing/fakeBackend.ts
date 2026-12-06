@@ -178,6 +178,7 @@ export const fixtures = {
     balance_source: 'cached',
     balance_realtime_at: null,
     realtime_balance: fixtures.realtimeBalance(),
+    liability: null,
     ...overrides,
   }),
   /** The Account's realtime_balance object (contracts/api.md §Resource additions): idle and offered unless overridden. */
@@ -230,6 +231,11 @@ export const fixtures = {
     },
     institution: null,
     bank_fetch: fixtures.bankFetch(),
+    consented_products: ['transactions'],
+    consented_products_at: null,
+    liabilities: fixtures.liabilityStatus({
+      state: 'not_applicable', received_at: null, checked_at: null,
+    }),
     accounts: [fixtures.account()],
     ...overrides,
   }),

@@ -46,6 +46,66 @@ export interface CreateItemPayload {
 
 export type ItemStatus = 'active' | 'syncing_history' | 'failed' | 'needs_attention' | 'removing' | 'disconnected';
 
+/** What the screen says about one link's liability detail (contracts/api.md §LiabilityStatus). */
+export interface LiabilityStatus {
+  state:
+    | 'removed'
+    | 'other_node'
+    | 'paused'
+    | 'not_applicable'
+    | 'waiting'
+    | 'unavailable'
+    | 'not_consented'
+    | 'checking'
+    | 'failed'
+    | 'current';
+  reason: 'plan' | 'institution' | null;
+  message: string | null;
+  received_at: string | null;
+  checked_at: string | null;
+  next_check_at: string | null;
+  consent_offered: boolean;
+}
+
+export interface LiabilityApr {
+  type: string;
+  percentage: string | null;
+  balance_subject_to_apr: string | null;
+  interest_charge_amount: string | null;
+}
+
+/** The stored liability detail of one card, student loan or mortgage; null means "not known". */
+export interface Liability {
+  kind: 'credit' | 'student' | 'mortgage';
+  received_at: string;
+  is_overdue: boolean | null;
+  last_payment_amount: string | null;
+  last_payment_date: string | null;
+  last_statement_balance: string | null;
+  last_statement_issue_date: string | null;
+  minimum_payment_amount: string | null;
+  next_payment_due_date: string | null;
+  aprs: LiabilityApr[];
+  interest_rate_percentage: string | null;
+  interest_rate_type: string | null;
+  origination_principal_amount: string | null;
+  origination_date: string | null;
+  outstanding_interest_amount: string | null;
+  expected_payoff_date: string | null;
+  loan_name: string | null;
+  loan_status_type: string | null;
+  loan_status_end_date: string | null;
+  repayment_plan_type: string | null;
+  repayment_plan_description: string | null;
+  maturity_date: string | null;
+  next_monthly_payment: string | null;
+  past_due_amount: string | null;
+  current_late_fee: string | null;
+  escrow_balance: string | null;
+  loan_type_description: string | null;
+  loan_term: string | null;
+}
+
 export interface AccountType {
   id: string;
   name: string;
@@ -67,6 +127,8 @@ export interface AccountType {
   balance_source: 'cached' | 'realtime';
   balance_realtime_at: string | null;
   realtime_balance: RealtimeBalanceType;
+  /** Card, student loan and mortgage accounts with stored detail only; otherwise null. */
+  liability: Liability | null;
 }
 
 /** Reasons beyond the stored ones that a link can show needs attention; `consent_expired` is derived from the consent date. */
@@ -158,6 +220,10 @@ export interface ItemType {
   connection_health: ConnectionHealthType;
   institution: InstitutionType | null;
   bank_fetch: BankFetchType;
+  /** The products the link has consented to, sorted. */
+  consented_products: string[];
+  consented_products_at: string | null;
+  liabilities: LiabilityStatus;
   accounts: AccountType[];
 }
 

@@ -13,6 +13,7 @@ import {
   useRefreshItemMutation,
 } from './plaidIntegrationApi';
 import { LinkButton } from './components/LinkButton';
+import { LiabilityDetail } from './components/LiabilityDetail';
 import { Logo } from './components/Logo';
 import { Money } from './components/Money';
 import { RemoveLinkDialog } from './components/RemoveLinkDialog';
@@ -66,6 +67,7 @@ function AccountRow({ account, status }: { account: AccountType; status: ItemSta
       {account.credit_limit !== null && account.credit_utilization !== null && (
         <span className="is-size-7">Utilisation: {account.credit_utilization}%</span>
       )}
+      {account.liability != null && <LiabilityDetail account={account} />}
       <BalanceSourceLabel account={account} />
       {account.closed && <span className="tag is-light">Closed or no longer shared</span>}
       {account.disconnected && <span className="tag is-light">{DISCONNECTED_LABEL}</span>}
@@ -535,6 +537,28 @@ function RemoveControl({ item }: { item: ItemType }) {
   );
 }
 
+/**
+ * The link's liability sentence, exactly as the server sent it (never Plaid
+ * text). An unavailable link adds the date Clarion will check again when the
+ * server gives one; a failed link adds when detail was last received.
+ */
+function LiabilitySentence({ item }: { item: ItemType }) {
+  const status = item.liabilities;
+  if (!status || status.state === 'not_applicable' || !status.message) return null;
+
+  return (
+    <div className="is-size-7 mt-2">
+      <p>{status.message}</p>
+      {status.state === 'unavailable' && status.next_check_at !== null && (
+        <p className="has-text-grey">Clarion will check again on {new Date(status.next_check_at).toLocaleDateString()}</p>
+      )}
+      {status.state === 'failed' && (
+        <p className="has-text-grey">Last updated {status.received_at ? formatTimestamp(status.received_at) : 'never'}</p>
+      )}
+    </div>
+  );
+}
+
 function ItemCard({ item }: { item: ItemType }) {
   return (
     <li className="box" data-testid={`item-${item.id}`}>
@@ -557,6 +581,7 @@ function ItemCard({ item }: { item: ItemType }) {
         <p className="is-size-7 has-text-grey mt-2">No transactions were reported for these accounts.</p>
       )}
       <HealthPanel item={item} />
+      <LiabilitySentence item={item} />
       {item.revoke_unconfirmed && <div className="notification is-warning is-light py-2 px-3 mt-3 mb-0 is-size-7">{REVOKE_UNCONFIRMED_NOTICE}</div>}
       <div className="is-flex is-flex-wrap-wrap is-align-items-center is-gap-2 mt-3">
         <RefreshControl item={item} />
