@@ -98,3 +98,15 @@ registerUserChannelHandler({
     dispatch(plaidIntegrationApi.util.invalidateTags(['Recurring']));
   },
 });
+
+/** A link's liability check was recorded. The payload is `{ item_id }` only. */
+export const PLAID_LIABILITIES_EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidLiabilitiesChanged';
+
+registerUserChannelHandler({
+  event: PLAID_LIABILITIES_EVENT,
+  handler: (payload, dispatch) => {
+    const changed = payload as { item_id?: unknown } | null;
+    if (!changed || typeof changed.item_id !== 'string') return;
+    dispatch(plaidIntegrationApi.util.invalidateTags(['Items']));
+  },
+});
