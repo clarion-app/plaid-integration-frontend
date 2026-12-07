@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
 vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeBackend')).frontendBaseMock());
 
-import { fakeBackend } from './testing/fakeBackend';
+import { fakeBackend, fixtures, registeredChannelHandlers } from './testing/fakeBackend';
 import { renderAtRoute } from './testing/renderWithStore';
 import { Statements } from './Statements';
 import { StatementSentence } from './components/StatementSentence';
@@ -381,5 +381,79 @@ describe('Statements: Open and Download on the screen', () => {
 
     await screen.findByRole('link', { name: /open/i });
     expect(fakeBackend.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /statements']);
+  });
+});
+
+describe('Statements: live updates on an open screen (spec 146 US4)', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  const STATEMENTS_EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidStatementsChanged';
+  const ITEM_EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidItemStatusChanged';
+  const handlerFor = (event: string) => registeredChannelHandlers.find((h) => h.event === event);
+
+  it('shows a newly listed statement without a reload when PlaidStatementsChanged arrives', async () => {
+    fakeBackend.on('GET', '/statements', answer([statementAccount({ statements: [statementIn('waiting', ID(1), { period: { year: 2026, month: 3 } })] })]));
+    const { store } = renderAtRoute(<Statements />, PATH);
+    await screen.findByText(/March 2026/);
+    expect(screen.queryByText(/April 2026/)).toBeNull();
+
+    fakeBackend.on('GET', '/statements', answer([statementAccount({ statements: [
+      statementIn('waiting', ID(2), { period: { year: 2026, month: 4 }, posted_on: '2026-05-01' }),
+      statementIn('waiting', ID(1), { period: { year: 2026, month: 3 } }),
+    ] })]));
+    const handler = handlerFor(STATEMENTS_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    handler!.handler({ item_id: 'item-uuid-1' }, store.dispatch);
+
+    expect(await screen.findByText(/April 2026/)).toBeInTheDocument();
+    expect(listCalls()).toHaveLength(2);
+  });
+
+  it('shows a statement as openable without a reload once its document is stored', async () => {
+    fakeBackend.on('GET', '/statements', answer([statementAccount({ statements: [statementIn('waiting', ID(1))] })]));
+    const { store } = renderAtRoute(<Statements />, PATH);
+    await screen.findByText(/March 2026/);
+    expect(screen.queryByRole('link', { name: /open/i })).toBeNull();
+
+    fakeBackend.on('GET', '/statements', answer([statementAccount({ statements: [statementIn('stored', ID(1))] })]));
+    const handler = handlerFor(STATEMENTS_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    handler!.handler({ item_id: 'item-uuid-1' }, store.dispatch);
+
+    expect(await screen.findByRole('link', { name: /open/i })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a plan memo', statementStatus({ state: 'unavailable', message: 'Your Plaid plan does not include statements.' }), 'Your Plaid plan does not include statements.'],
+    ['a full store', statementStatus({ state: 'storage_full', message: 'Clarion has no room to store more statements.' }), 'Clarion has no room to store more statements.'],
+    ['a failed check', statementStatus({ state: 'failed', message: 'Clarion could not update these statements.' }), 'Clarion could not update these statements.'],
+    ['a download in progress', statementStatus({ state: 'current', downloading: true, message: 'Clarion is downloading statements.' }), 'Clarion is downloading statements.'],
+  ])('shows the link-level change of %s without a reload when PlaidStatementsChanged arrives', async (_label, status, sentence) => {
+    fakeBackend.on('GET', '/statements', answer([statementAccount()]));
+    const { store } = renderAtRoute(<Statements />, PATH);
+    await screen.findByText(/March 2026/);
+    expect(screen.queryByText(sentence)).toBeNull();
+
+    fakeBackend.on('GET', '/statements', answer([statementAccount()], [statementLink({ status })]));
+    const handler = handlerFor(STATEMENTS_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    handler!.handler({ item_id: 'item-uuid-1' }, store.dispatch);
+
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+  });
+
+  it('shows a consent completion without a reload when PlaidItemStatusChanged arrives', async () => {
+    fakeBackend.on('GET', '/statements', answer([], [statementLink({ status: statementStatus({ state: 'not_consented', message: 'Add statements to see them here.', consent_offered: true }) })]));
+    const { store } = renderAtRoute(<Statements />, PATH);
+    await screen.findByText('Add statements to see them here.');
+
+    fakeBackend.on('GET', '/statements', answer([statementAccount()], [statementLink({ status: statementStatus({ state: 'waiting', message: 'Clarion will look for statements soon.' }) })]));
+    const handler = handlerFor(ITEM_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const { accounts: _omitted, ...payload } = fixtures.item({ status: 'active', syncing: false });
+    handler!.handler(payload, store.dispatch);
+
+    expect(await screen.findByText('Clarion will look for statements soon.')).toBeInTheDocument();
+    expect(listCalls()).toHaveLength(2);
   });
 });

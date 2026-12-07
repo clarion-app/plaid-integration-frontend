@@ -504,3 +504,123 @@ describe('plaidRealtime: PlaidInvestmentsChanged (spec 145 US5, FC §Realtime)',
     expect(JSON.stringify(store.getState()[plaidIntegrationApi.reducerPath].queries)).not.toContain('surprise');
   });
 });
+
+describe('plaidRealtime: PlaidStatementsChanged and the link-level changes (spec 146 US4, FC §Realtime)', () => {
+  const STATEMENTS_EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidStatementsChanged';
+
+  beforeEach(() => {
+    fakeBackend.reset();
+  });
+
+  /** A mounted Statements screen and a mounted Linked accounts screen: both queries are subscribed. */
+  async function storeWithSubscribedScreens(items: unknown[] = [fixtures.item()]) {
+    fakeBackend.on('GET', '/items', { status: 200, data: { data: items } });
+    const store = createTestStore();
+    await store.dispatch((plaidIntegrationApi.endpoints as any).getItems.initiate(undefined));
+    await store.dispatch((plaidIntegrationApi.endpoints as any).listStatements.initiate(undefined));
+    expect(fakeBackend.calls('GET', '/items'), 'premise: the links were fetched once').toHaveLength(1);
+    expect(fakeBackend.calls('GET', '/statements'), 'premise: the statements were fetched once').toHaveLength(1);
+
+    return store;
+  }
+
+  it('registers a handler for PlaidStatementsChanged on the user channel', () => {
+    expect(handlerFor(STATEMENTS_EVENT), 'a handler is registered').toBeDefined();
+  });
+
+  it('invalidates Statements and Items for a payload with a string item_id: each subscribed screen refetches once', async () => {
+    const handler = handlerFor(STATEMENTS_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithSubscribedScreens();
+
+    handler!.handler({ item_id: 'item-uuid-1' }, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/statements')).toHaveLength(2));
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fakeBackend.calls('GET', '/statements'), 'exactly one refetch of the screen').toHaveLength(2);
+    expect(fakeBackend.calls('GET', '/items'), 'exactly one refetch of the links').toHaveLength(2);
+  });
+
+  it('ignores a malformed payload', async () => {
+    const handler = handlerFor(STATEMENTS_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithSubscribedScreens();
+
+    handler!.handler({}, store.dispatch);
+    handler!.handler(null, store.dispatch);
+    handler!.handler({ item_id: 42 }, store.dispatch);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(fakeBackend.calls('GET', '/statements')).toHaveLength(1);
+    expect(fakeBackend.calls('GET', '/items')).toHaveLength(1);
+  });
+
+  it('ignores unknown fields: they are not merged into the cache', async () => {
+    const handler = handlerFor(STATEMENTS_EVENT);
+    expect(handler, 'a handler is registered').toBeDefined();
+    const store = await storeWithSubscribedScreens();
+
+    handler!.handler({ item_id: 'item-uuid-1', statements: [{ id: 'x' }], surprise: true }, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/statements')).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(JSON.stringify(store.getState()[plaidIntegrationApi.reducerPath].queries)).not.toContain('surprise');
+  });
+
+  it('PlaidItemStatusChanged for a held link whose fields merely changed also refetches Statements, once', async () => {
+    const handler = handlerFor(EVENT);
+    const store = await storeWithSubscribedScreens([fixtures.item({ status: 'active', syncing: false })]);
+
+    const { accounts: _omitted, ...payload } = fixtures.item({ status: 'active', syncing: false, last_success_at: '2026-12-04T11:00:00Z' });
+    handler!.handler(payload, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/statements'), 'the screen refetches').toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fakeBackend.calls('GET', '/statements')).toHaveLength(2);
+    expect(fakeBackend.calls('GET', '/items'), 'the links are updated in place, not refetched').toHaveLength(1);
+  });
+
+  it('PlaidItemStatusChanged for a link the cache does not hold refetches Statements and the links', async () => {
+    const handler = handlerFor(EVENT);
+    const store = await storeWithSubscribedScreens();
+
+    const { accounts: _omitted, ...elsewhere } = fixtures.item({ id: 'item-uuid-linked-in-another-tab' });
+    handler!.handler(elsewhere, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+    await waitFor(() => expect(fakeBackend.calls('GET', '/statements')).toHaveLength(2));
+  });
+
+  it('PlaidItemStatusChanged for a download that ended refetches Statements as well as the links and the transactions', async () => {
+    const handler = handlerFor(EVENT);
+    const store = await storeWithSubscribedScreens([fixtures.item({ status: 'syncing_history', syncing: true })]);
+
+    const { accounts: _omitted, ...payload } = fixtures.item({ status: 'active', syncing: false });
+    handler!.handler(payload, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items')).toHaveLength(2));
+    await waitFor(() => expect(fakeBackend.calls('GET', '/statements')).toHaveLength(2));
+  });
+
+  it('PlaidItemStatusChanged for a link that became disconnected refetches Statements too', async () => {
+    const handler = handlerFor(EVENT);
+    const store = await storeWithSubscribedScreens([fixtures.item({ status: 'removing', syncing: false })]);
+
+    const { accounts: _omitted, ...payload } = fixtures.item({ status: 'disconnected', syncing: false });
+    handler!.handler(payload, store.dispatch);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/statements')).toHaveLength(2));
+  });
+
+  it('PlaidItemStatusChanged without an id invalidates nothing', async () => {
+    const handler = handlerFor(EVENT);
+    const store = await storeWithSubscribedScreens();
+
+    handler!.handler({ status: 'active' }, store.dispatch);
+    handler!.handler(null, store.dispatch);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(fakeBackend.calls('GET', '/statements')).toHaveLength(1);
+  });
+});
