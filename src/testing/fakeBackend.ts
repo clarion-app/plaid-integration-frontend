@@ -104,6 +104,17 @@ class FakeBackend {
     });
   }
 
+  /**
+   * Script POST /link-token to refuse with one of the backend's three country
+   * sentences (409), copied verbatim from the backend's ErrorCatalog constants.
+   */
+  onLinkTokenRefusal(kind: keyof typeof linkTokenSentences): this {
+    return this.on('POST', '/link-token', {
+      status: 409,
+      data: { error: kind, message: linkTokenSentences[kind] },
+    });
+  }
+
   calls(method: string, path: string): FakeRequest[] {
     return this.requests.filter((r) => r.method === method.toUpperCase() && r.path === path);
   }
@@ -143,6 +154,16 @@ class FakeBackend {
     return { data: reply.data ?? null };
   }
 }
+
+/** The 409 sentences of POST /link-token for a country that cannot be used (backend ErrorCatalog, verbatim). */
+export const linkTokenSentences = {
+  countries_unsupported:
+    "This installation's Plaid country setting includes a country Plaid does not support. The administrator needs to correct it before new institutions can be linked.",
+  country_not_enabled:
+    'Your Plaid account is not enabled for one of the countries this installation offers. Enable the country in the Plaid dashboard, or ask the administrator to remove it from the country setting.',
+  country_or_product_unavailable:
+    "One of this installation's countries or products could not be used with your Plaid account. Check what is enabled in the Plaid dashboard, or ask the administrator to review the country setting.",
+} as const;
 
 export const fakeBackend = new FakeBackend();
 

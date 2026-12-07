@@ -2577,3 +2577,86 @@ describe('Links statements consent step', () => {
     });
   });
 });
+
+describe('Links token refusals for a country that cannot be used', () => {
+  const FALLBACK = 'Plaid could not be reached. Please try again in a few minutes.';
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    plaidLink.config = null;
+    plaidLink.configs.clear();
+    plaidLink.opened = [];
+    plaidLink.contextAtOpen = [];
+    sessionStorage.clear();
+  });
+
+  async function clickLink() {
+    await userEvent.setup().click(await screen.findByRole('button', { name: /link an institution/i }));
+  }
+
+  it.each([
+    ['countries_unsupported'],
+    ['country_not_enabled'],
+    ['country_or_product_unavailable'],
+  ] as const)('a new link refused with 409 %s shows its sentence and opens no Link', async (kind) => {
+    const { linkTokenSentences } = await import('./testing/fakeBackend');
+    withKeys();
+    fakeBackend.onLinkTokenRefusal(kind);
+
+    renderAtRoute(<Links />, PATH);
+    await clickLink();
+
+    expect(await screen.findByText(linkTokenSentences[kind])).toBeInTheDocument();
+    expect(screen.queryByText(FALLBACK)).not.toBeInTheDocument();
+    expect(fakeBackend.calls('POST', '/link-token')).toHaveLength(1);
+    expect(plaidLink.opened).toEqual([]);
+  });
+
+  it('a 502 with a message shows that message', async () => {
+    withKeys();
+    fakeBackend.on('POST', '/link-token', { status: 502, data: { error: 'plaid_unavailable', message: 'The server says: try later.' } });
+
+    renderAtRoute(<Links />, PATH);
+    await clickLink();
+
+    expect(await screen.findByText('The server says: try later.')).toBeInTheDocument();
+    expect(screen.queryByText(FALLBACK)).not.toBeInTheDocument();
+    expect(plaidLink.opened).toEqual([]);
+  });
+
+  it('an error without a message shows the existing fallback sentence', async () => {
+    withKeys();
+    fakeBackend.on('POST', '/link-token', { status: 502, data: { error: 'plaid_unavailable' } });
+
+    renderAtRoute(<Links />, PATH);
+    await clickLink();
+
+    expect(await screen.findByText(FALLBACK)).toBeInTheDocument();
+    expect(plaidLink.opened).toEqual([]);
+  });
+
+  it('renders a message containing markup as text and creates no element from it', async () => {
+    withKeys();
+    fakeBackend.on('POST', '/link-token', { status: 409, data: { error: 'country_not_enabled', message: 'Enable <b>x</b> first.' } });
+
+    const { container } = renderAtRoute(<Links />, PATH);
+    await clickLink();
+
+    expect(await screen.findByText('Enable <b>x</b> first.')).toBeInTheDocument();
+    expect(container.querySelector('b')).toBeNull();
+    expect(plaidLink.opened).toEqual([]);
+  });
+
+  it('a repair refused with 409 country_not_enabled shows the sentence', async () => {
+    const { linkTokenSentences } = await import('./testing/fakeBackend');
+    const needsLogin = { status: 'needs_attention', attention_reason: 'ITEM_LOGIN_REQUIRED', message: 'Sign in again.' };
+    withKeys([fixtures.item(needsLogin)]);
+    fakeBackend.onLinkTokenRefusal('country_not_enabled');
+
+    renderAtRoute(<Links />, PATH);
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^repair$/i }));
+
+    expect(await screen.findByText(linkTokenSentences.country_not_enabled)).toBeInTheDocument();
+    expect(plaidLink.opened).toEqual([]);
+  });
+});
