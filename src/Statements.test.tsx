@@ -458,3 +458,56 @@ describe('Statements: live updates on an open screen (spec 146 US4)', () => {
     expect(listCalls()).toHaveLength(2);
   });
 });
+
+describe('Statements: every sentence the server can send (spec 146 US5)', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  const LINK_SENTENCES: Array<[string, string]> = [
+    ['unavailable', 'Your Plaid account does not include statements. Ask Plaid to enable it.'],
+    ['unavailable', 'This institution does not provide statements through Plaid.'],
+    ['not_consented', 'Add statements to see the monthly statements of this link\'s accounts.'],
+    ['storage_full', 'Statements could not be stored because the space set aside for them is full.'],
+    ['checking', 'Clarion is checking this link\'s statements.'],
+    ['not_ready', "Plaid is still collecting this link's statements. Clarion will check again later."],
+    ['failed', 'Clarion could not reach Plaid, so statements could not be updated. Clarion will try again later.'],
+    ['failed', 'Statements could not be updated. Clarion will try again later.'],
+    ['paused', 'Sign in to the bank again to update statements.'],
+    ['removed', 'This link was removed, so its statements are no longer updated.'],
+    ['other_node', 'This link is kept on another node.'],
+  ];
+
+  it.each(LINK_SENTENCES)('shows the %s sentence "%s" exactly once and nothing else of the answer', async (state, message) => {
+    fakeBackend.on('GET', '/statements', answer(
+      [statementAccount()],
+      [statementLink({ status: statementStatus({ state, message, checked_at: null }) })],
+    ));
+
+    renderAtRoute(<Statements />, PATH);
+
+    await screen.findByText(message);
+    expect(screen.getAllByText(message)).toHaveLength(1);
+  });
+
+  const DOCUMENT_STATES = ['waiting', 'retrying', 'refused', 'elsewhere', 'removed'];
+
+  it.each(DOCUMENT_STATES)('shows the server\'s own sentence for a %s document and offers no Open or Download', async (state) => {
+    const stmt = statementIn(state, ID(7));
+    fakeBackend.on('GET', '/statements', answer([statementAccount({ statements: [stmt] })]));
+
+    renderAtRoute(<Statements />, PATH);
+
+    const message = (stmt as { document: { message: string } }).document.message;
+    await screen.findByText(message);
+    expect(screen.queryByRole('link', { name: 'Open' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Download' })).not.toBeInTheDocument();
+  });
+
+  it('shows no sentence for a stored document, which has its own Open and Download', async () => {
+    fakeBackend.on('GET', '/statements', answer([statementAccount({ statements: [statementIn('stored', ID(8))] })]));
+
+    renderAtRoute(<Statements />, PATH);
+
+    expect(await screen.findByRole('link', { name: 'Open' })).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('This statement ');
+  });
+});

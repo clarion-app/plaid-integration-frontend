@@ -27,6 +27,8 @@ import { Links } from './Links';
 import { Transactions } from './Transactions';
 import { Recurring } from './Recurring';
 import { Investments } from './Investments';
+import { Statements } from './Statements';
+import { statementAccount, statementIn, statementLink, statementsAnswer, statementStatus } from './testing/statementFixtures';
 
 const PATH = '/clarion-app/plaid-integration/settings';
 const SENTINEL_SECRET = 'SENTINEL-PLAID-SECRET-137';
@@ -543,6 +545,78 @@ describe('secretContainment — the investments screens show only documented fie
     renderAtRoute(<Investments />, INVESTMENTS);
 
     await waitFor(() => expect(fakeBackend.calls('GET', '/investments').length).toBeGreaterThan(0));
+    expectNothingLeaked();
+  });
+});
+
+describe('secretContainment — the statements screens show only documented fields (spec 146)', () => {
+  const TOKEN = 'access-sandbox-SENTINEL-146';
+  const KEY = 'SENTINEL-PLAID-SECRET-146';
+  const SENTENCE = 'Clarion could not reach Plaid, so statements could not be updated. Clarion will try again later.';
+  const STATEMENTS = '/clarion-app/plaid-integration/statements';
+  const LINKS = '/clarion-app/plaid-integration/links';
+
+  const leaky = {
+    access_token: TOKEN,
+    file_id: `FILE-${KEY}`,
+    file_name: `NAME-${KEY}.cps`,
+    last_error_code: `CODE-${KEY}`,
+    error_message: `Plaid stand-in rejected the request made with secret ${KEY} and access_token ${TOKEN}.`,
+    display_message: `<b>${TOKEN}</b>`,
+    x_unknown_key: `${KEY}-${TOKEN}`,
+  };
+  const forbidden = [TOKEN, KEY, 'Plaid stand-in rejected', 'FILE-', 'NAME-', 'CODE-'];
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    sessionStorage.clear();
+    localStorage.clear();
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+  });
+
+  const expectNothingLeaked = () => {
+    const html = document.body.innerHTML;
+    for (const text of forbidden) expect(html, `the DOM carries ${text}`).not.toContain(text);
+    expect(document.body.querySelector('b'), 'markup in an unexpected field is never rendered').toBeNull();
+    for (const text of forbidden) {
+      expect(JSON.stringify({ ...sessionStorage }), 'sessionStorage').not.toContain(text);
+      expect(JSON.stringify({ ...localStorage }), 'localStorage').not.toContain(text);
+    }
+  };
+
+  it('an answer whose link status, accounts and statements carry unexpected fields renders none of them', async () => {
+    fakeBackend.on('GET', '/statements', {
+      status: 200,
+      data: statementsAnswer(
+        [statementAccount({ ...leaky, statements: [statementIn('stored', '3f2504e0-4f89-41d3-9a0c-0305e82c3301', { ...leaky }), statementIn('retrying', '3f2504e0-4f89-41d3-9a0c-0305e82c3302', { ...leaky })] })],
+        [statementLink({ ...leaky, status: statementStatus({ state: 'failed', message: SENTENCE, ...leaky }) })],
+      ),
+    });
+
+    renderAtRoute(<Statements />, STATEMENTS);
+
+    expect(await screen.findByText(SENTENCE)).toBeInTheDocument();
+    expectNothingLeaked();
+  });
+
+  it('a link card whose statements status carries unexpected fields shows only its sentence and times', async () => {
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: { data: [fixtures.item({ statements: statementStatus({ state: 'failed', message: SENTENCE, ...leaky }) })] },
+    });
+
+    renderAtRoute(<Links />, LINKS);
+
+    expect(await screen.findByText(SENTENCE)).toBeInTheDocument();
+    expectNothingLeaked();
+  });
+
+  it('a failed statements request shows nothing of its error body', async () => {
+    fakeBackend.on('GET', '/statements', { status: 502, data: { message: `Plaid stand-in rejected ${KEY}`, access_token: TOKEN, ...leaky } });
+
+    renderAtRoute(<Statements />, STATEMENTS);
+
+    await waitFor(() => expect(fakeBackend.calls('GET', '/statements').length).toBeGreaterThan(0));
     expectNothingLeaked();
   });
 });

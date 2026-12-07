@@ -2303,6 +2303,39 @@ describe('Links statements sentence', () => {
   });
 });
 
+describe('Links statements sentence: every state (spec 146 US5)', () => {
+  const STMT_ITEM = 'item-uuid-stmt-all';
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    sessionStorage.clear();
+  });
+
+  const STATES: Array<[string, string]> = [
+    ['unavailable', 'Your Plaid account does not include statements. Ask Plaid to enable it.'],
+    ['storage_full', 'Statements could not be stored because the space set aside for them is full.'],
+    ['failed', 'Clarion could not reach Plaid, so statements could not be updated. Clarion will try again later.'],
+    ['removed', 'This link was removed, so its statements are no longer updated.'],
+    ['paused', 'Sign in to the bank again to update statements.'],
+  ];
+
+  it.each(STATES)('a %s link shows the server\'s sentence exactly once, with "Last updated never" when never checked', async (state, message) => {
+    withKeys([fixtures.item({
+      id: STMT_ITEM,
+      institution_name: 'Statement Platypus Bank',
+      statements: statementStatus({ state, message, checked_at: null, next_check_at: null }),
+    })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const item = within(await screen.findByTestId(`item-${STMT_ITEM}`));
+    expect(await item.findByText(message)).toBeInTheDocument();
+    expect(item.getAllByText(message)).toHaveLength(1);
+    expect(item.queryByText(/^Next check/)).not.toBeInTheDocument();
+    if (state === 'failed') expect(item.getByText(/^Last updated never$/)).toBeInTheDocument();
+  });
+});
+
 describe('Links investments consent step', () => {
   const ITEM_ID = 'item-uuid-invest';
   const TOKEN = 'link-sandbox-fixture-invest';
