@@ -656,7 +656,7 @@ export function Links() {
           <LinkButton
             onSuccess={onSuccess}
             onExit={onExit}
-            onTokenError={() => setNotice('Plaid could not be reached. Please try again in a few minutes.')}
+            onTokenError={(message) => setNotice(message ?? 'Plaid could not be reached. Please try again in a few minutes.')}
           />
         )}
       </div>
