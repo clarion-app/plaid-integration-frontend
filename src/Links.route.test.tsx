@@ -25,6 +25,7 @@ import { fakeBackend, fixtures, logoId, registeredChannelHandlers } from './test
 import { PLAID_ACCOUNT_EVENT } from './plaidRealtime';
 import { renderAtRoute } from './testing/renderWithStore';
 import { Links } from './Links';
+import { statementStatus } from './testing/statementFixtures';
 
 const exportsOfIndex: Record<string, unknown> = await import('./index');
 const pkg = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf-8'));
@@ -419,6 +420,43 @@ describe('Links investments sentence through the manifest route', () => {
     expect(investing.getByText('Investment details will appear in a few minutes.')).toBeInTheDocument();
     const plain = within(screen.getByText('Routed Bare Bank').closest('li') as HTMLElement);
     expect(plain.queryByText(/nvestment details/)).not.toBeInTheDocument();
+  });
+});
+
+describe('Links statements sentence through the manifest route', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  it('shows a seeded link\'s statements sentence with its last check, and renders a seeded link without a statements block, when mounted with no props', async () => {
+    const bare = fixtures.item({ id: 'item-routed-bare-stmt', institution_name: 'Routed Bare Statement Bank' }) as Record<string, unknown>;
+    delete bare.statements;
+    expect('statements' in bare, 'premise: the key is absent').toBe(false);
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            id: 'item-routed-stmt',
+            institution_name: 'Routed Statement Bank',
+            statements: statementStatus({ state: 'waiting', message: 'Statements will appear in a few minutes.', checked_at: '2026-12-05T09:00:00Z' }),
+          }),
+          bare,
+        ],
+      },
+    });
+    const route = routes.find((r) => r.path === PATH);
+    expect(route, 'the manifest declares the links route').toBeDefined();
+    const name = (route as { element: string }).element.match(/^<\s*([A-Za-z0-9_]+)\s*\/>$/)?.[1] ?? '';
+    const Component = exportsOfIndex[name] as React.ComponentType;
+
+    renderAtRoute(<Component />, PATH);
+
+    const stated = within((await screen.findByText('Routed Statement Bank')).closest('li') as HTMLElement);
+    expect(stated.getByText('Statements will appear in a few minutes.')).toBeInTheDocument();
+    expect(stated.getByText(/^Last updated /)).toHaveTextContent(new Date('2026-12-05T09:00:00Z').toLocaleString());
+    const plain = within(screen.getByText('Routed Bare Statement Bank').closest('li') as HTMLElement);
+    expect(plain.queryByText(/Last updated/)).not.toBeInTheDocument();
+    expect(plain.queryByText(/Statements will appear/)).not.toBeInTheDocument();
   });
 });
 

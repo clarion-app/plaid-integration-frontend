@@ -48,6 +48,7 @@ import { renderAtRoute } from './testing/renderWithStore';
 import { Links } from './Links';
 import { LINK_CONTEXT_KEY, readLinkContext } from './components/LinkButton';
 import { PLAID_LIABILITIES_EVENT } from './plaidRealtime';
+import { statementStatus } from './testing/statementFixtures';
 
 const PATH = '/clarion-app/plaid-integration/links';
 const LINK_TOKEN = 'link-sandbox-fixture-0001';
@@ -2206,6 +2207,99 @@ describe('Links investments sentence', () => {
     renderAtRoute(<Links />, PATH);
 
     expect(await (await itemCard()).findByText(message)).toBeInTheDocument();
+  });
+});
+
+describe('Links statements sentence', () => {
+  const STMT_ITEM = 'item-uuid-stmt';
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    sessionStorage.clear();
+  });
+
+  const linkWith = (statements: Record<string, unknown>, overrides: Record<string, unknown> = {}) =>
+    fixtures.item({
+      id: STMT_ITEM,
+      institution_name: 'Statement Platypus Bank',
+      statements: statementStatus(statements),
+      ...overrides,
+    });
+
+  const itemCard = async () => within(await screen.findByTestId(`item-${STMT_ITEM}`));
+
+  it('shows the server\'s statements sentence exactly, under the investments sentence', async () => {
+    const message = 'Statements will appear in a few minutes.';
+    withKeys([
+      linkWith(
+        { state: 'waiting', message, checked_at: null },
+        { investments: fixtures.investmentStatus({ state: 'waiting', message: 'Investment details will appear in a few minutes.' }) },
+      ),
+    ]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const item = await itemCard();
+    const investment = item.getByText('Investment details will appear in a few minutes.');
+    const statement = item.getByText(message);
+    expect(item.getAllByText(message)).toHaveLength(1);
+    expect(investment.compareDocumentPosition(statement) & Node.DOCUMENT_POSITION_FOLLOWING, 'the statements sentence comes after the investments one').toBeTruthy();
+  });
+
+  it('adds "Last updated {checked_at}" to a checked link and "Next check {next_check_at}" when the server gives a date', async () => {
+    withKeys([linkWith({
+      state: 'not_ready',
+      message: "Plaid is still collecting this link's statements. Clarion will check again later.",
+      checked_at: '2026-12-05T09:00:00Z',
+      next_check_at: '2026-12-07T09:00:00Z',
+    })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const item = await itemCard();
+    expect(item.getByText(/Plaid is still collecting this link's statements\./)).toBeInTheDocument();
+    expect(item.getByText(/^Last updated /)).toHaveTextContent(new Date('2026-12-05T09:00:00Z').toLocaleString());
+    expect(item.getByText(/^Next check /)).toHaveTextContent(new Date('2026-12-07T09:00:00Z').toLocaleDateString());
+  });
+
+  it('says "Last updated never" for a failed link with no successful check, never from the time a document was stored', async () => {
+    withKeys([linkWith({
+      state: 'failed',
+      message: 'Statements could not be updated. Clarion will try again later.',
+      checked_at: null,
+      last_stored_at: '2026-12-04T09:00:00Z',
+    })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const item = await itemCard();
+    expect(item.getByText('Statements could not be updated. Clarion will try again later.')).toBeInTheDocument();
+    expect(item.getByText(/^Last updated never$/)).toBeInTheDocument();
+    expect((await screen.findByTestId(`item-${STMT_ITEM}`)).textContent).not.toContain(new Date('2026-12-04T09:00:00Z').toLocaleString());
+  });
+
+  it('shows nothing about statements for a not_applicable link, whatever message it carries', async () => {
+    withKeys([linkWith({ state: 'not_applicable', message: 'A statements sentence that must not be shown.', checked_at: null })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const item = await itemCard();
+    expect(item.queryByText(/must not be shown/)).not.toBeInTheDocument();
+    expect(item.queryByText(/Last updated/)).not.toBeInTheDocument();
+  });
+
+  it('renders an item with no statements key at all (a peer or older node) without throwing, and shows no statements sentence', async () => {
+    const bare = linkWith({});
+    delete (bare as Record<string, unknown>).statements;
+    expect('statements' in bare, 'premise: the key is absent').toBe(false);
+    withKeys([bare]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const item = await itemCard();
+    expect(item.getByText('Statement Platypus Bank')).toBeInTheDocument();
+    expect(item.queryByText(/Last updated/)).not.toBeInTheDocument();
+    expect(item.queryByText(/Next check/)).not.toBeInTheDocument();
   });
 });
 
