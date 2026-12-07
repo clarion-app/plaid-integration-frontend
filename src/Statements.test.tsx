@@ -5,8 +5,8 @@ import userEvent from '@testing-library/user-event';
 /**
  * The Statements screen (listing half), through the package's real slice and
  * components against the fake backend. The tests find things by roles, labels
- * and the sentences the server sends; the markup is not fixed. Documents are
- * not opened yet: the Open and Download links belong to the next part.
+ * and the sentences the server sends; the markup is not fixed.
+ * Open and Download are covered in their own block below.
  */
 
 vi.mock('./config', async () => (await import('./testing/fakeBackend')).configMock());
@@ -186,13 +186,13 @@ describe('Statements: what a link and its accounts show', () => {
     expect(await screen.findByText('No statements')).toBeInTheDocument();
   });
 
-  it('offers no Open or Download link for a stored, openable statement in this part, and shows no file name', async () => {
+  it('offers Open and Download for a stored, openable statement and shows no file name', async () => {
     fakeBackend.on('GET', '/statements', answer([statementAccount({ statements: [statementIn('stored', ID(1))] })]));
 
     renderAtRoute(<Statements />, PATH);
 
     await screen.findByText(/March 2026/);
-    expect(screen.queryByRole('link', { name: /open|download/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /open|download/i })).toHaveLength(2);
     expect(document.body.textContent).not.toMatch(/\.pdf|\.cps/);
   });
 });
