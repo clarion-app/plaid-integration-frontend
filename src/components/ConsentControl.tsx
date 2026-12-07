@@ -7,11 +7,13 @@ import { LinkButton } from './LinkButton';
 const LABELS: Record<ConsentProduct, string> = {
   liabilities: 'Add liability details',
   investments: 'Add investment details',
+  statements: 'Add statements',
 };
 /** Shown after a granted step when the server sent no sentence of its own. */
 export const GRANTED_FALLBACKS: Record<ConsentProduct, string> = {
   liabilities: 'Liability details added.',
   investments: 'Investment details added.',
+  statements: 'Statements added.',
 };
 const GENERIC_FAILURE = 'Clarion could not record the change. Please try again.';
 

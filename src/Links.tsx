@@ -594,6 +594,7 @@ function ItemCard({ item }: { item: ItemType }) {
         <UpdateModeControls item={item} />
         <ConsentControl item={item} product="liabilities" />
         <ConsentControl item={item} product="investments" />
+        <ConsentControl item={item} product="statements" />
         <RemoveControl item={item} />
       </div>
       <ul className="mt-3">

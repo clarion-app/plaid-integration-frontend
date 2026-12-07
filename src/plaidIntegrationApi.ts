@@ -134,7 +134,7 @@ export const plaidIntegrationApi = createApi({
         method: 'POST',
         body: mode === 'consent' ? { mode, product } : { mode },
       }),
-      invalidatesTags: ['Items', 'Investments'],
+      invalidatesTags: ['Items', 'Investments', 'Statements'],
     }),
 
     /**
@@ -149,7 +149,7 @@ export const plaidIntegrationApi = createApi({
       }),
       transformResponse: (response: { data: ItemType }) => response.data,
       // A removal with its data drops the link's recurring streams too.
-      invalidatesTags: ['Items', 'Transactions', 'Recurring', 'Investments'],
+      invalidatesTags: ['Items', 'Transactions', 'Recurring', 'Investments', 'Statements'],
     }),
 
     getTransactions: build.query<TransactionPageType, TransactionQueryArgs | void>({
