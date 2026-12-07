@@ -2059,7 +2059,7 @@ describe('Links consent step', () => {
       ['no item id', { link_token: CONSENT_TOKEN, mode: 'consent', product: 'liabilities' }],
       ['an empty item id', { link_token: CONSENT_TOKEN, mode: 'consent', item_id: '', product: 'liabilities' }],
       ['no product', { link_token: CONSENT_TOKEN, mode: 'consent', item_id: ITEM_ID }],
-      ['an unknown product', { link_token: CONSENT_TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' }],
+      ['an unknown product', { link_token: CONSENT_TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'assets' }],
       ['a product that is not a string', { link_token: CONSENT_TOKEN, mode: 'consent', item_id: ITEM_ID, product: ['liabilities'] }],
       ['a tampered mode', { link_token: CONSENT_TOKEN, mode: 'consent;drop', item_id: ITEM_ID, product: 'liabilities' }],
     ])('refuses a consent context with %s', (_name, context) => {
@@ -2404,10 +2404,141 @@ describe('Links investments consent step', () => {
     });
 
     it.each([
-      ['an unknown product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' }],
+      ['an unknown product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'assets' }],
       ['a capitalised product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'Investments' }],
     ])('still refuses a consent context with %s', (_name, context) => {
       store(context);
+
+      expect(readLinkContext()).toBeNull();
+    });
+  });
+});
+
+describe('Links statements consent step', () => {
+  const ITEM_ID = 'item-uuid-stmt-consent';
+  const TOKEN = 'link-sandbox-fixture-stmt-consent';
+  const GRANTED = 'Statements added. They will appear within a few minutes.';
+
+  const statementsOffered = () =>
+    statementStatus({
+      state: 'not_consented',
+      message: "Add statements to keep this link's bank statements on this node.",
+      checked_at: null,
+      consent_offered: true,
+    });
+
+  const investmentsOffered = () =>
+    fixtures.investmentStatus({
+      state: 'not_consented',
+      message: "Add investment details to see the holdings and activity of this link's investment accounts.",
+      holdings_received_at: null,
+      transactions_received_at: null,
+      checked_at: null,
+      consent_offered: true,
+    });
+
+  const link = (overrides: Record<string, unknown> = {}) =>
+    fixtures.item({
+      id: ITEM_ID,
+      institution_name: 'Statement Offer Bank',
+      liabilities: fixtures.liabilityStatus({ state: 'not_applicable', consent_offered: false }),
+      investments: fixtures.investmentStatus({ state: 'not_applicable', consent_offered: false }),
+      statements: statementsOffered(),
+      ...overrides,
+    });
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    plaidLink.config = null;
+    plaidLink.configs.clear();
+    plaidLink.opened = [];
+    plaidLink.contextAtOpen = [];
+    sessionStorage.clear();
+  });
+
+  it('shows "Add statements" on a link that is offered it and on no other', async () => {
+    withKeys([link(), fixtures.item({ id: 'item-uuid-plain-stmt', institution_name: 'Plain Statement Bank' })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const offered = within(await screen.findByTestId(`item-${ITEM_ID}`));
+    expect(offered.getByRole('button', { name: /add statements/i })).toBeInTheDocument();
+    expect(offered.queryByRole('button', { name: /add investment details/i })).not.toBeInTheDocument();
+    expect(offered.queryByRole('button', { name: /add liability details/i })).not.toBeInTheDocument();
+    const plain = within(screen.getByTestId('item-item-uuid-plain-stmt'));
+    expect(plain.queryByRole('button', { name: /add statements/i })).not.toBeInTheDocument();
+  });
+
+  it('a link that is not offered statements shows no action even when its statements block carries a sentence', async () => {
+    withKeys([link({ statements: statementStatus({ state: 'waiting', message: 'Statements will appear in a few minutes.', consent_offered: false }) })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const card = within(await screen.findByTestId(`item-${ITEM_ID}`));
+    expect(card.getByText('Statements will appear in a few minutes.')).toBeInTheDocument();
+    expect(card.queryByRole('button', { name: /add statements/i })).not.toBeInTheDocument();
+  });
+
+  it('a link offering two products shows both actions, one of each', async () => {
+    withKeys([link({ investments: investmentsOffered() })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const card = within(await screen.findByTestId(`item-${ITEM_ID}`));
+    expect(card.getAllByRole('button', { name: /add statements/i })).toHaveLength(1);
+    expect(card.getAllByRole('button', { name: /add investment details/i })).toHaveLength(1);
+  });
+
+  it('the action sits under the statements sentence, after the investments action', async () => {
+    withKeys([link({ investments: investmentsOffered() })]);
+
+    renderAtRoute(<Links />, PATH);
+
+    const card = within(await screen.findByTestId(`item-${ITEM_ID}`));
+    const sentence = card.getByText("Add statements to keep this link's bank statements on this node.");
+    const action = card.getByRole('button', { name: /add statements/i });
+    const investing = card.getByRole('button', { name: /add investment details/i });
+    expect(sentence.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING, 'the action follows the sentence').toBeTruthy();
+    expect(investing.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING, 'and the investments action').toBeTruthy();
+  });
+
+  it('the action starts consent-mode Link for statements, stores a consent context, finishes with /repaired and refetches the links', async () => {
+    withKeys([link()]);
+    fakeBackend.on('POST', '/link-token', { status: 200, data: { link_token: TOKEN, expiration: '2026-12-06T14:00:00Z' } });
+    fakeBackend.onConsentCompletion(ITEM_ID, 'granted', GRANTED, {}, 'statements');
+
+    renderAtRoute(<Links />, PATH);
+    const card = within(await screen.findByTestId(`item-${ITEM_ID}`));
+    await userEvent.setup().click(card.getByRole('button', { name: /add statements/i }));
+    await waitFor(() => expect(plaidLink.opened).toContain(TOKEN));
+
+    expect(fakeBackend.calls('POST', '/link-token')[0].body).toEqual({ item_id: ITEM_ID, mode: 'consent', product: 'statements' });
+    const atOpen = plaidLink.contextAtOpen[plaidLink.opened.indexOf(TOKEN)];
+    expect(JSON.parse(atOpen ?? '{}')).toEqual({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' });
+    const listed = fakeBackend.calls('GET', '/items').length;
+
+    await act(async () => {
+      plaidLink.configs.get(TOKEN)!.onSuccess('public-sandbox-ignored', successMetadata);
+    });
+
+    await waitFor(() => expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)).toHaveLength(1));
+    expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)[0].body).toEqual({ mode: 'consent', product: 'statements' });
+    expect(await screen.findByText(GRANTED)).toBeInTheDocument();
+    await waitFor(() => expect(fakeBackend.calls('GET', '/items').length).toBeGreaterThan(listed));
+    expect(sessionStorage.getItem(LINK_CONTEXT_KEY)).toBeNull();
+  });
+
+  describe('the stored link context', () => {
+    const store = (value: unknown) => sessionStorage.setItem(LINK_CONTEXT_KEY, JSON.stringify(value));
+
+    it('reads a statements consent context back unchanged', () => {
+      store({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' });
+
+      expect(readLinkContext()).toEqual({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' });
+    });
+
+    it('still refuses a capitalised statements product', () => {
+      store({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'Statements' });
 
       expect(readLinkContext()).toBeNull();
     });

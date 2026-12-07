@@ -43,7 +43,7 @@ describe('OAuthReturn via its declared route', () => {
 
   it.each([
     ['without an item id', { link_token: 'link-sandbox-route', mode: 'consent', product: 'liabilities' }],
-    ['with an unknown product', { link_token: 'link-sandbox-route', mode: 'consent', item_id: 'item-uuid-1', product: 'statements' }],
+    ['with an unknown product', { link_token: 'link-sandbox-route', mode: 'consent', item_id: 'item-uuid-1', product: 'assets' }],
   ])('a stored consent context %s is refused: "Nothing to resume" and no request', async (_name, context) => {
     sessionStorage.setItem('clarion-app.plaid-integration.link', JSON.stringify(context));
 
@@ -62,8 +62,17 @@ describe('OAuthReturn via its declared route', () => {
     expect(screen.queryByText(/Nothing to resume/i)).not.toBeInTheDocument();
   });
 
-  it('a stored consent context for a product that does not exist is refused: "Nothing to resume" and no request', async () => {
+  it('a stored statements consent context is read and resumed rather than refused', async () => {
     sessionStorage.setItem('clarion-app.plaid-integration.link', JSON.stringify({ link_token: 'link-sandbox-route', mode: 'consent', item_id: 'item-uuid-1', product: 'statements' }));
+
+    renderAtRoute(<OAuthReturn />, PATH, `${PATH}?oauth_state_id=fixture-state-1`);
+
+    expect(await screen.findByText(/Finishing/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing to resume/i)).not.toBeInTheDocument();
+  });
+
+  it('a stored consent context for a product that does not exist is refused: "Nothing to resume" and no request', async () => {
+    sessionStorage.setItem('clarion-app.plaid-integration.link', JSON.stringify({ link_token: 'link-sandbox-route', mode: 'consent', item_id: 'item-uuid-1', product: 'assets' }));
 
     renderAtRoute(<OAuthReturn />, PATH, `${PATH}?oauth_state_id=fixture-state-1`);
 

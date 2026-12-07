@@ -213,7 +213,7 @@ describe('OAuthReturn', () => {
     it.each([
       ['no item id', { link_token: TOKEN, mode: 'consent', product: 'liabilities' }],
       ['no product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID }],
-      ['an unknown product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' }],
+      ['an unknown product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'assets' }],
     ])('a consent context with %s starts nothing and posts nothing', async (_name, context) => {
       storeContext(context);
 
@@ -296,10 +296,91 @@ describe('OAuthReturn investments consent step', () => {
   });
 
   it.each([
-    ['an unknown product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' }],
+    ['an unknown product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'assets' }],
     ['a capitalised product', { link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'Investments' }],
   ])('a consent context with %s starts nothing and posts nothing', async (_name, context) => {
     storeContext(context);
+
+    window.history.pushState({}, '', RETURN_URL);
+    renderAtRoute(<OAuthReturn />, PATH, RETURN_URL);
+
+    expect(await screen.findByText(/Nothing to resume/i)).toBeInTheDocument();
+    expect(plaidLink.opened).toEqual([]);
+    expect(fakeBackend.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+  });
+});
+
+describe('OAuthReturn statements consent step', () => {
+  const GRANTED = 'Statements added. They will appear within a few minutes.';
+  const NOT_GRANTED = 'Plaid did not report statements as granted for this link. You can try again.';
+
+  beforeEach(() => {
+    fakeBackend.reset();
+    plaidLink.config = null;
+    plaidLink.opened = [];
+    sessionStorage.clear();
+    localStorage.clear();
+    setItem = vi.spyOn(Storage.prototype, 'setItem');
+  });
+
+  afterEach(() => {
+    setItem.mockRestore();
+    window.history.pushState({}, '', '/');
+  });
+
+  it('resumes Link for a statements context, posts /repaired with mode consent and product statements, and shows the answer message', async () => {
+    storeContext({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' });
+    fakeBackend.onConsentCompletion(ITEM_ID, 'granted', GRANTED, {}, 'statements');
+
+    await resume();
+    await succeed();
+
+    await waitFor(() => expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)).toHaveLength(1));
+    expect(fakeBackend.calls('POST', `/items/${ITEM_ID}/repaired`)[0].body).toEqual({ mode: 'consent', product: 'statements' });
+    expect(fakeBackend.calls('POST', '/items'), 'a consent step never creates a link').toHaveLength(0);
+    expect(await screen.findByText(GRANTED)).toBeInTheDocument();
+    expect(sessionStorage.getItem(LINK_CONTEXT_KEY)).toBeNull();
+    expectNoAccessTokenStored();
+  });
+
+  it('says "Statements added." when the outcome is granted and the message is null', async () => {
+    storeContext({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' });
+    fakeBackend.onConsentCompletion(ITEM_ID, 'granted', null, {}, 'statements');
+
+    await resume();
+    await succeed();
+
+    expect(await screen.findByText('Statements added.')).toBeInTheDocument();
+    expect(screen.queryByText('Investment details added.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Liability details added.')).not.toBeInTheDocument();
+  });
+
+  it('shows a not-granted answer\'s sentence as the server sent it', async () => {
+    storeContext({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' });
+    fakeBackend.onConsentCompletion(ITEM_ID, 'not_granted', NOT_GRANTED, {}, 'statements');
+
+    await resume();
+    await succeed();
+
+    expect(await screen.findByText(NOT_GRANTED)).toBeInTheDocument();
+  });
+
+  it('shows the server\'s message from a refused statements completion and nothing of its own', async () => {
+    storeContext({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'statements' });
+    fakeBackend.on('POST', `/items/${ITEM_ID}/repaired`, {
+      status: 409,
+      data: { error: 'needs_repair', message: 'Repair this link first, then add statements.' },
+    });
+
+    await resume();
+    await succeed();
+
+    expect(await screen.findByText('Repair this link first, then add statements.')).toBeInTheDocument();
+    expect(fakeBackend.calls('POST', '/items')).toHaveLength(0);
+  });
+
+  it('still refuses a capitalised product', async () => {
+    storeContext({ link_token: TOKEN, mode: 'consent', item_id: ITEM_ID, product: 'Statements' });
 
     window.history.pushState({}, '', RETURN_URL);
     renderAtRoute(<OAuthReturn />, PATH, RETURN_URL);

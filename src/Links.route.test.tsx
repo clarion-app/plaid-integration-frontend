@@ -505,3 +505,48 @@ describe('Links investments consent step through the manifest route', () => {
     expect(fakeBackend.calls('POST', '/link-token')[0].body).toEqual({ item_id: 'item-routed-invest', mode: 'consent', product: 'investments' });
   });
 });
+
+describe('Links statements consent step through the manifest route', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  it('shows the statements action of a seeded offering link, none on a plain one, and starts the step with no props', async () => {
+    fakeBackend.on('GET', '/credentials', { status: 200, data: fixtures.configured });
+    fakeBackend.on('GET', '/items', {
+      status: 200,
+      data: {
+        data: [
+          fixtures.item({
+            id: 'item-routed-stmt',
+            institution_name: 'Routed Statement Offer Bank',
+            liabilities: fixtures.liabilityStatus({ state: 'not_applicable', consent_offered: false }),
+            investments: fixtures.investmentStatus({ state: 'not_applicable', consent_offered: false }),
+            statements: statementStatus({
+              state: 'not_consented',
+              message: "Add statements to keep this link's bank statements on this node.",
+              checked_at: null,
+              consent_offered: true,
+            }),
+          }),
+          fixtures.item({ id: 'item-routed-plain-stmt', institution_name: 'Routed Plain Statement Bank' }),
+        ],
+      },
+    });
+    fakeBackend.on('POST', '/link-token', { status: 200, data: { link_token: 'link-sandbox-routed-stmt', expiration: '2026-12-06T14:00:00Z' } });
+    const route = routes.find((r) => r.path === PATH);
+    expect(route, 'the manifest declares the links route').toBeDefined();
+    const name = (route as { element: string }).element.match(/^<\s*([A-Za-z0-9_]+)\s*\/>$/)?.[1] ?? '';
+    const Component = exportsOfIndex[name] as React.ComponentType;
+
+    renderAtRoute(<Component />, PATH);
+
+    const offering = within((await screen.findByText('Routed Statement Offer Bank')).closest('li') as HTMLElement);
+    const action = offering.getByRole('button', { name: /add statements/i });
+    const plain = within(screen.getByText('Routed Plain Statement Bank').closest('li') as HTMLElement);
+    expect(plain.queryByRole('button', { name: /add statements/i })).not.toBeInTheDocument();
+
+    action.click();
+
+    await waitFor(() => expect(fakeBackend.calls('POST', '/link-token')).toHaveLength(1));
+    expect(fakeBackend.calls('POST', '/link-token')[0].body).toEqual({ item_id: 'item-routed-stmt', mode: 'consent', product: 'statements' });
+  });
+});
