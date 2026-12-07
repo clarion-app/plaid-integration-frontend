@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
 
 /**
  * <StatementList account={...} />: one account's name, mask and statements,
@@ -7,6 +7,8 @@ import { render, screen } from '@testing-library/react';
  * no store and no router. Found by roles and the sentences the server sends;
  * the markup is not fixed.
  */
+
+vi.mock('../config', async () => (await import('../testing/fakeBackend')).configMock());
 
 import { StatementList } from './StatementList';
 import { statement, statementAccount, statementIn } from '../testing/statementFixtures';
@@ -118,12 +120,72 @@ describe('StatementList: each statement', () => {
   });
 });
 
-describe('StatementList: no document link yet', () => {
-  it('has no Open or Download link for a stored, openable statement, and never shows a file name', () => {
+const DOCUMENT = (id: string) => `http://localhost:8000/api/clarion-app/plaid-integration/statements/${id}/document`;
+
+describe('StatementList: Open and Download', () => {
+  it('gives a stored, openable statement an Open link to the node that opens in a new tab and carries no opener', () => {
     render(<StatementList account={statementAccount({ statements: [statementIn('stored', ID_A)] })} />);
 
-    expect(screen.queryByRole('link', { name: /open|download/i })).not.toBeInTheDocument();
-    expect(document.querySelector('a[href*="document"]')).toBeNull();
+    const open = screen.getByRole('link', { name: /open/i });
+    expect(open).toHaveAttribute('href', DOCUMENT(ID_A));
+    expect(open).toHaveAttribute('target', '_blank');
+    const rel = (open.getAttribute('rel') ?? '').split(/\s+/);
+    expect(rel).toContain('noopener');
+    expect(rel).toContain('noreferrer');
+  });
+
+  it('gives it a Download link to the same document with ?download=1 and the download attribute', () => {
+    render(<StatementList account={statementAccount({ statements: [statementIn('stored', ID_A)] })} />);
+
+    const download = screen.getByRole('link', { name: /download/i });
+    expect(download).toHaveAttribute('href', `${DOCUMENT(ID_A)}?download=1`);
+    expect(download).toHaveAttribute('download');
+  });
+
+  it('shows the two links only for the statements that are openable, each aimed at its own id', () => {
+    render(<StatementList account={statementAccount({ statements: [
+      statementIn('stored', ID_A, { period: { year: 2026, month: 3 } }),
+      statementIn('waiting', ID_B, { period: { year: 2026, month: 2 } }),
+      statementIn('stored', ID_C, { period: { year: 2026, month: 1 } }),
+    ] })} />);
+
+    expect(screen.getAllByRole('link', { name: /open/i }).map((a) => a.getAttribute('href'))).toEqual([DOCUMENT(ID_A), DOCUMENT(ID_C)]);
+    expect(screen.getAllByRole('link', { name: /download/i })).toHaveLength(2);
+    expect(within(screen.getByTestId(`statement-${ID_B}`)).queryByRole('link')).toBeNull();
+  });
+
+  it('offers neither link for any document that is not openable, whatever its state, while its openable neighbour has both', () => {
+    render(<StatementList account={statementAccount({ statements: [
+      statementIn('stored', ID_A, { period: { year: 2026, month: 4 } }),
+      statementIn('waiting', ID_B), statementIn('retrying', ID_C), statementIn('refused', '3f2504e0-4f89-41d3-9a0c-0305e82c3306'),
+      statementIn('elsewhere', '3f2504e0-4f89-41d3-9a0c-0305e82c3304'), statementIn('removed', '3f2504e0-4f89-41d3-9a0c-0305e82c3305'),
+    ] })} />);
+
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([DOCUMENT(ID_A), `${DOCUMENT(ID_A)}?download=1`]);
+  });
+
+  it('follows the openable flag, not the state name: a stored document that is not openable has no links', () => {
+    const notOpenable = statementIn('stored', ID_B, { period: { year: 2026, month: 2 } });
+    (notOpenable.document as { openable: boolean }).openable = false;
+    render(<StatementList account={statementAccount({ statements: [statementIn('stored', ID_A), notOpenable] })} />);
+
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([DOCUMENT(ID_A), `${DOCUMENT(ID_A)}?download=1`]);
+  });
+
+  it('builds a href only from a valid id: openable statements whose ids are not UUIDs have no links beside a valid one that has two', () => {
+    const hostile = ['https://evil.example/x', '../../logos/' + ID_A, '/x/' + ID_A, ID_A + '/../x', '', 'not-an-id'];
+    render(<StatementList account={statementAccount({ statements: [
+      statementIn('stored', ID_A, { period: { year: 2026, month: 12 } }),
+      ...hostile.map((id, n) => statementIn('stored', id, { period: { year: 2025, month: n + 1 } })),
+    ] })} />);
+
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([DOCUMENT(ID_A), `${DOCUMENT(ID_A)}?download=1`]);
+    expect(document.querySelector('a[href*="evil.example"]')).toBeNull();
+  });
+
+  it('never shows a file name', () => {
+    render(<StatementList account={statementAccount({ statements: [statementIn('stored', ID_A)] })} />);
+
     expect(document.body.textContent).not.toMatch(/\.pdf|\.cps/);
   });
 });

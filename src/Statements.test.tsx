@@ -320,3 +320,66 @@ describe('Statements: an answer from a peer', () => {
     expect(document.body.textContent).not.toMatch(/null|undefined/);
   });
 });
+
+describe('Statements: Open and Download on the screen', () => {
+  beforeEach(() => fakeBackend.reset());
+
+  const DOCUMENT = (id: string) => `http://localhost:8000/api/clarion-app/plaid-integration/statements/${id}/document`;
+
+  it('shows Open and Download for each stored statement, pointing at the node, and for no other statement', async () => {
+    fakeBackend.on('GET', '/statements', answer([statementAccount({ statements: [
+      statementIn('stored', ID(1), { period: { year: 2026, month: 3 } }),
+      statementIn('waiting', ID(2), { period: { year: 2026, month: 2 } }),
+      statementIn('stored', ID(3), { period: { year: 2026, month: 1 } }),
+    ] })]));
+
+    renderAtRoute(<Statements />, PATH);
+
+    await screen.findByText(/March 2026/);
+    const open = screen.getAllByRole('link', { name: /open/i });
+    expect(open.map((a) => a.getAttribute('href'))).toEqual([DOCUMENT(ID(1)), DOCUMENT(ID(3))]);
+    for (const a of open) {
+      expect(a).toHaveAttribute('target', '_blank');
+      expect(a.getAttribute('rel') ?? '').toMatch(/noopener/);
+      expect(a.getAttribute('rel') ?? '').toMatch(/noreferrer/);
+    }
+    const download = screen.getAllByRole('link', { name: /download/i });
+    expect(download.map((a) => a.getAttribute('href'))).toEqual([`${DOCUMENT(ID(1))}?download=1`, `${DOCUMENT(ID(3))}?download=1`]);
+    for (const a of download) expect(a).toHaveAttribute('download');
+    expect(within(screen.getByTestId(`statement-${ID(2)}`)).queryByRole('link')).toBeNull();
+  });
+
+  it('offers no document link in a peer\'s answer, where the documents are kept elsewhere, beside the one stored here', async () => {
+    fakeBackend.on('GET', '/statements', answer([statementAccount({ statements: [
+      statementIn('stored', ID(1), { period: { year: 2026, month: 4 } }),
+      statementIn('elsewhere', ID(2)), statementIn('removed', ID(3), { period: { year: 2026, month: 2 } }),
+    ] })]));
+
+    renderAtRoute(<Statements />, PATH);
+
+    await screen.findByText('This statement is kept on the node where this link was made.');
+    expect(screen.getAllByRole('link', { name: /open|download/i }).map((a) => a.getAttribute('href'))).toEqual([DOCUMENT(ID(1)), `${DOCUMENT(ID(1))}?download=1`]);
+  });
+
+  it('builds no href from an id that is not a UUID, even for an openable statement', async () => {
+    fakeBackend.on('GET', '/statements', answer([statementAccount({ statements: [
+      statementIn('stored', 'https://evil.example/doc', { period: { year: 2026, month: 3 } }),
+      statementIn('stored', ID(4), { period: { year: 2026, month: 2 } }),
+    ] })]));
+
+    renderAtRoute(<Statements />, PATH);
+
+    await screen.findByText(/March 2026/);
+    expect(screen.getAllByRole('link', { name: /open/i }).map((a) => a.getAttribute('href'))).toEqual([DOCUMENT(ID(4))]);
+    expect(document.querySelector('a[href*="evil.example"]')).toBeNull();
+  });
+
+  it('opening a document is a plain link: the screen itself requests nothing but GET /statements', async () => {
+    fakeBackend.on('GET', '/statements', answer([statementAccount({ statements: [statementIn('stored', ID(1))] })]));
+
+    renderAtRoute(<Statements />, PATH);
+
+    await screen.findByRole('link', { name: /open/i });
+    expect(fakeBackend.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /statements']);
+  });
+});

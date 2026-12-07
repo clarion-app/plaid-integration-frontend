@@ -23,6 +23,8 @@ import { renderAtRoute } from './testing/renderWithStore';
 import { Transactions } from './Transactions';
 import { Links } from './Links';
 import { Investments } from './Investments';
+import { Statements } from './Statements';
+import { statementAccount, statementIn, statementsAnswer } from './testing/statementFixtures';
 
 const PATH = '/clarion-app/plaid-integration/transactions';
 const NODE = 'http://localhost:8000';
@@ -177,6 +179,44 @@ describe('noOutsideRequests — nothing but the node is contacted', () => {
     await waitFor(() => expect(fakeBackend.requests.map((r) => r.path)).toContain('/investments/transactions'));
     const asked = fakeBackend.requests.map((r) => `${r.method} ${r.path}`);
     expect(asked).toEqual(['GET /investments', 'GET /investments/transactions']);
+    for (const url of fetched) expect(url.startsWith(NODE), `fetch ${url}`).toBe(true);
+  });
+
+  it('the Statements screen: it requests only GET /statements, and every address it loads or links to is the node\'s', async () => {
+    const id = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+    fakeBackend.on('GET', '/statements', {
+      status: 200,
+      data: statementsAnswer([statementAccount({ statements: [statementIn('stored', id), statementIn('waiting', '3f2504e0-4f89-41d3-9a0c-0305e82c3302')] })]),
+    });
+
+    renderAtRoute(<Statements />, '/clarion-app/plaid-integration/statements');
+
+    await waitFor(() => expect(document.body.textContent).toContain('March 2026'));
+    const links = Array.from(document.querySelectorAll('a[href]')).map((a) => a.getAttribute('href') ?? '');
+    expect(links.length, 'premise: Open and Download are drawn, so there is something to check').toBe(2);
+    for (const href of links) expect(href.startsWith(NODE), `a[href] ${href} must start with ${NODE}`).toBe(true);
+    assertOnlyTheNode();
+    expect(fakeBackend.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /statements']);
+    for (const url of fetched) expect(url.startsWith(NODE), `fetch ${url}`).toBe(true);
+  });
+
+  it('the Statements screen never links to an address from the answer: a hostile id gets no link beside a valid one', async () => {
+    fakeBackend.on('GET', '/statements', {
+      status: 200,
+      data: statementsAnswer([statementAccount({ statements: [
+        statementIn('stored', '3f2504e0-4f89-41d3-9a0c-0305e82c3301', { period: { year: 2026, month: 3 } }),
+        statementIn('stored', 'https://evil.example/x.pdf', { period: { year: 2026, month: 2 } }),
+      ] })]),
+    });
+
+    renderAtRoute(<Statements />, '/clarion-app/plaid-integration/statements');
+
+    await waitFor(() => expect(document.body.textContent).toContain('March 2026'));
+    const hrefs = Array.from(document.querySelectorAll('a[href]')).map((a) => a.getAttribute('href') ?? '');
+    expect(hrefs.length, 'premise: the valid statement has its two links').toBe(2);
+    for (const href of hrefs) expect(href.startsWith(NODE), `a[href] ${href}`).toBe(true);
+    expect(document.querySelector('a[href*="evil.example"]')).toBeNull();
+    assertOnlyTheNode();
     for (const url of fetched) expect(url.startsWith(NODE), `fetch ${url}`).toBe(true);
   });
 });
