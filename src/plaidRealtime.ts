@@ -48,10 +48,25 @@ registerUserChannelHandler({
     );
 
     if (!replaced) {
-      dispatch(plaidIntegrationApi.util.invalidateTags(['Items']));
+      dispatch(plaidIntegrationApi.util.invalidateTags(['Items', 'Statements']));
     } else if (stale) {
-      dispatch(plaidIntegrationApi.util.invalidateTags(['Items', 'Transactions', 'Recurring']));
+      dispatch(plaidIntegrationApi.util.invalidateTags(['Items', 'Transactions', 'Recurring', 'Statements']));
+    } else {
+      // The link-level block of the statements screen follows the link's status.
+      dispatch(plaidIntegrationApi.util.invalidateTags(['Statements']));
     }
+  },
+});
+
+/** A link's statements, or the state of its statements check, changed. The payload is `{ item_id }` only. */
+export const PLAID_STATEMENTS_EVENT = '.ClarionApp\\PlaidIntegration\\Events\\PlaidStatementsChanged';
+
+registerUserChannelHandler({
+  event: PLAID_STATEMENTS_EVENT,
+  handler: (payload, dispatch) => {
+    const changed = payload as { item_id?: unknown } | null;
+    if (!changed || typeof changed.item_id !== 'string') return;
+    dispatch(plaidIntegrationApi.util.invalidateTags(['Statements', 'Items']));
   },
 });
 

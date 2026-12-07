@@ -15,6 +15,7 @@ vi.mock('@clarion-app/frontend-base', async () => (await import('./testing/fakeB
 import { fakeBackend, fixtures, registeredChannelHandlers } from './testing/fakeBackend';
 import { renderAtRoute } from './testing/renderWithStore';
 import { Statements } from './Statements';
+import './plaidRealtime';
 import { StatementSentence } from './components/StatementSentence';
 import { statementAccount, statementIn, statementLink, statementsAnswer, statementStatus } from './testing/statementFixtures';
 
