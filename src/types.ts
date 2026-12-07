@@ -243,6 +243,8 @@ export interface ItemType {
   liabilities: LiabilityStatus;
   /** Absent on an item from a peer or an older node: every read is `item.investments?.…`. */
   investments?: InvestmentStatus;
+  /** Absent on an item from a peer or an older node: every read is `item.statements?.…`. */
+  statements?: StatementStatus;
   accounts: AccountType[];
 }
 
@@ -527,4 +529,73 @@ export interface InvestmentTransactionType {
 export interface InvestmentTransactionsAnswer {
   data: InvestmentTransactionType[];
   meta: { page: number; per_page: number; total: number };
+}
+
+export type StatementStatusState =
+  | 'not_applicable'
+  | 'removed'
+  | 'other_node'
+  | 'paused'
+  | 'waiting'
+  | 'unavailable'
+  | 'not_consented'
+  | 'checking'
+  | 'not_ready'
+  | 'failed'
+  | 'storage_full'
+  | 'current';
+
+/** What the screen says about one link's statements (the Item's `statements` block). */
+export interface StatementStatus {
+  state: StatementStatusState;
+  reason: 'plan' | 'institution' | 'consent' | null;
+  message: string | null;
+  checked_at: string | null;
+  last_stored_at: string | null;
+  next_check_at: string | null;
+  downloading: boolean;
+  consent_offered: boolean;
+}
+
+export interface StatementDocument {
+  state: 'stored' | 'waiting' | 'retrying' | 'refused' | 'elsewhere' | 'removed';
+  message: string | null;
+  bytes: number | null;
+  stored_at: string | null;
+  openable: boolean;
+}
+
+export interface Statement {
+  id: string;
+  period: { year: number; month: number } | null;
+  /** A date, "YYYY-MM-DD". */
+  posted_on: string | null;
+  document: StatementDocument;
+}
+
+/** Every field but the id and the statements can be null for an account a peer has not replicated yet. */
+export interface StatementAccount {
+  account_id: string;
+  item_id: string | null;
+  name: string | null;
+  mask: string | null;
+  type: string | null;
+  subtype: string | null;
+  statements: Statement[];
+}
+
+export interface StatementLink {
+  item_id: string;
+  institution_name: string | null;
+  status: StatementStatus;
+}
+
+export interface StatementsAnswer {
+  links: StatementLink[];
+  accounts: StatementAccount[];
+}
+
+export interface StatementQueryArgs {
+  item_id?: string;
+  account_id?: string;
 }

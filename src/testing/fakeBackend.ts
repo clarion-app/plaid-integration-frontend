@@ -53,6 +53,7 @@ class FakeBackend {
   private applyDefaults(): void {
     this.routes.set('GET /recurring', { status: 200, data: { data: [], links: [] } });
     this.routes.set('GET /investments', { status: 200, data: { data: [], links: [] } });
+    this.routes.set('GET /statements', { status: 200, data: { links: [], accounts: [] } });
     this.routes.set('GET /investments/transactions', {
       status: 200,
       data: { data: [], meta: { page: 1, per_page: 50, total: 0 } },
@@ -266,6 +267,10 @@ export const fixtures = {
     investments: fixtures.investmentStatus({
       state: 'not_applicable', holdings_received_at: null, transactions_received_at: null, checked_at: null,
     }),
+    statements: {
+      state: 'not_applicable', reason: null, message: null, checked_at: null, last_stored_at: null,
+      next_check_at: null, downloading: false, consent_offered: false,
+    },
     accounts: [fixtures.account()],
     ...overrides,
   }),

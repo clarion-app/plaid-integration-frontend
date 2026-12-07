@@ -160,7 +160,7 @@ describe('Statements: what a link and its accounts show', () => {
     expect(betaAccount).toHaveLength(1);
     const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(follows(alphaBank, alphaAccount[0])).toBe(true);
-    expect(follows(alphaAccount[0], betaBank), 'the first link's account comes before the second link').toBe(true);
+    expect(follows(alphaAccount[0], betaBank), "the first link's account comes before the second link").toBe(true);
     expect(follows(betaBank, betaAccount[0])).toBe(true);
   });
 

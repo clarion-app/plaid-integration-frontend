@@ -19,6 +19,7 @@ import { LiabilityDetail } from './components/LiabilityDetail';
 import { Logo } from './components/Logo';
 import { Money } from './components/Money';
 import { RemoveLinkDialog } from './components/RemoveLinkDialog';
+import { StatementSentence } from './components/StatementSentence';
 import { formatTimestamp, safeWebsiteHref } from './components/formatting';
 import type { AccountType, BankFetchType, ItemStatus, ItemType, OnDemandRefusalBody, OnDemandState, RealtimeBalanceType, UpdateMode } from './types';
 
@@ -585,6 +586,7 @@ function ItemCard({ item }: { item: ItemType }) {
       <HealthPanel item={item} />
       <LiabilitySentence item={item} />
       <InvestmentSentence status={item.investments} />
+      <StatementSentence status={item.statements} />
       {item.revoke_unconfirmed && <div className="notification is-warning is-light py-2 px-3 mt-3 mb-0 is-size-7">{REVOKE_UNCONFIRMED_NOTICE}</div>}
       <div className="is-flex is-flex-wrap-wrap is-align-items-center is-gap-2 mt-3">
         <RefreshControl item={item} />

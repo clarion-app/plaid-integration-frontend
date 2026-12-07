@@ -20,6 +20,8 @@ import type {
   RecurringStreamDetailType,
   RemoveItemPayload,
   SaveCredentialsPayload,
+  StatementQueryArgs,
+  StatementsAnswer,
   TransactionPageType,
   TransactionQueryArgs,
 } from './types';
@@ -35,7 +37,7 @@ import type {
 export const plaidIntegrationApi = createApi({
   reducerPath: 'clarion-app-plaid-integration-api',
   baseQuery: createBaseQuery({ routePrefix: '/api/clarion-app/plaid-integration', backendConfig: backend }),
-  tagTypes: ['Credentials', 'Items', 'Transactions', 'Recurring', 'Investments'],
+  tagTypes: ['Credentials', 'Items', 'Transactions', 'Recurring', 'Investments', 'Statements'],
   endpoints: (build) => ({
     getCredentials: build.query<CredentialsType, void>({
       query: () => '/credentials',
@@ -173,6 +175,12 @@ export const plaidIntegrationApi = createApi({
       providesTags: ['Investments'],
     }),
 
+    /** GET /statements: the owner's statements per link and account, with each document's state. Read-only; nothing here asks Plaid. */
+    listStatements: build.query<StatementsAnswer, StatementQueryArgs | void>({
+      query: (args) => ({ url: '/statements', params: args ?? {} }),
+      providesTags: ['Statements'],
+    }),
+
     /** GET /recurring/{id}: one stream with the transactions it groups, newest first. */
     getRecurringStream: build.query<RecurringStreamDetailType, string>({
       query: (id) => `/recurring/${encodeURIComponent(id)}`,
@@ -199,4 +207,5 @@ export const {
   useGetRecurringStreamQuery,
   useGetInvestmentsQuery,
   useListInvestmentTransactionsQuery,
+  useListStatementsQuery,
 } = plaidIntegrationApi;
